@@ -866,7 +866,6 @@ export class LaravelSanctumGateway implements WebBackendGateway {
     remarks?: string,
     proofPhoto?: { file: File; sha256Checksum: string } | null,
     verificationCode?: string,
-    password?: string,
   ): Promise<DocumentRecord> {
     if (proofPhoto) {
       const form = new FormData();
@@ -875,7 +874,6 @@ export class LaravelSanctumGateway implements WebBackendGateway {
       form.append('exif_stripped', '1');
       if (remarks) form.append('remarks', remarks);
       if (verificationCode) form.append('verification_code', verificationCode);
-      if (password) form.append('password', password);
       const res = await this.request<{ data: ApiDocumentDto }>(
         `/documents/${encodeURIComponent(documentId)}/acknowledge`,
         { method: 'POST', body: form },
@@ -889,7 +887,6 @@ export class LaravelSanctumGateway implements WebBackendGateway {
         body: JSON.stringify({
           remarks: remarks ?? '',
           ...(verificationCode ? { verification_code: verificationCode } : {}),
-          ...(password ? { password } : {}),
         }),
       },
     );

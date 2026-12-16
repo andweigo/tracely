@@ -115,7 +115,7 @@ export const SealedQrCard: React.FC<SealedQrCardProps> = ({
       if (!clean) {
         setInlineError(
           isSoftCopy
-            ? 'Enter the 6-char unlock code or tracking code.'
+            ? 'Enter the 6-char unlock code.'
             : 'Enter the routing tracking code.',
         );
       }

@@ -46,6 +46,7 @@ export const CompletedPage: React.FC = () => {
 
   return (
     <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-testid="web-completed-page">
+      {counts.all > 0 ? (
       <div className="segmented-control" role="tablist" aria-label="Completed filter">
         {(
           [
@@ -69,6 +70,7 @@ export const CompletedPage: React.FC = () => {
           </button>
         ))}
       </div>
+      ) : null}
 
       <div className="search-wrap" style={{ position: 'relative' }}>
         <Search size={15} style={{ position: 'absolute', left: 12, top: 12, color: 'var(--text-muted)' }} />

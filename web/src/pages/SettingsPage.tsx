@@ -132,11 +132,8 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {/* Folder Appearance Preferences (Dashboard + Categories) */}
-      <div
-        className="card"
-        data-testid="web-settings-folder-prefs-card"
-        style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-      >
+      <details className="card fold" data-testid="web-settings-folder-prefs-card">
+        <summary className="section-title">More settings: folder design</summary>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Folder size={16} color="var(--navy)" />
           <h4 className="section-title" style={{ fontSize: 15 }}>
@@ -232,7 +229,7 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
         </div>
-      </div>
+      </details>
 
       {/* Device & Service Permissions */}
       <div
@@ -399,11 +396,8 @@ export const SettingsPage: React.FC = () => {
 
       {/* System Information & Account Links */}
       <div className="profile-grid">
-        <div
-          className="card"
-          data-testid="web-system-info-card"
-          style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-        >
+        <details className="card fold" data-testid="web-system-info-card">
+          <summary className="section-title">About this app</summary>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Info size={16} color="var(--navy)" />
             <h4 className="section-title" style={{ fontSize: 15 }}>
@@ -481,7 +475,7 @@ export const SettingsPage: React.FC = () => {
               </strong>
             </div>
           </div>
-        </div>
+        </details>
 
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h4 className="section-title" style={{ fontSize: 15 }}>

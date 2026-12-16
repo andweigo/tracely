@@ -53,6 +53,16 @@ class DocsTrackApiTest extends TestCase
         return (string) $res->json('token');
     }
 
+    private function confirmByPhone(string $docId, string $phoneToken): \Illuminate\Testing\TestResponse
+    {
+        $payload = $this->asToken($phoneToken)
+            ->postJson("/api/v1/documents/{$docId}/unlock-challenge")
+            ->assertSuccessful()
+            ->json('qr_payload');
+
+        return $this->asToken($phoneToken)->postJson('/api/v1/qr/consume-unlock', ['code' => $payload]);
+    }
+
     public function test_health_login_registration_sessions_and_availability(): void
     {
         $this->getJson('/api/v1/health')
@@ -168,14 +178,8 @@ class DocsTrackApiTest extends TestCase
             ->assertJsonPath('data.lifecycle_status', 'in_transit')
             ->assertJsonPath('data.current_office.code', 'OPS');
 
-        // SGOD acknowledges with scanned QR token, then Budget cannot recall after ack
-        $proof = $this->fakePng('proof.png');
-        $this->asToken($sgodToken)
-            ->post("/api/v1/documents/{$docId}/acknowledge", [
-                'verification_code' => $docQrToken,
-                'proof_photo' => $proof,
-                'exif_stripped' => '1',
-            ], ['Accept' => 'application/json'])
+        // SGOD confirms on the phone, then Budget cannot recall after ack
+        $this->confirmByPhone($docId, $sgodToken)
             ->assertOk()
             ->assertJsonPath('data.lifecycle_status', 'in_review')
             ->assertJsonPath('data.is_sealed', false);
@@ -258,10 +262,7 @@ class DocsTrackApiTest extends TestCase
             ->assertStatus(403)
             ->assertJsonPath('code', 'RECEIPT_REQUIRED_BEFORE_ACCESS');
 
-        $this->asToken($legalToken)
-            ->postJson("/api/v1/documents/{$docId}/acknowledge", [
-                'verification_code' => $docQrToken,
-            ])
+        $this->confirmByPhone($docId, $legalToken)
             ->assertOk();
 
         $this->asToken($legalToken)
@@ -271,6 +272,11 @@ class DocsTrackApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.lifecycle_status', 'returned_for_revision')
             ->assertJsonPath('data.current_office.code', 'RECORDS');
+        $this->assertDatabaseHas('routing_transactions', [
+            'document_id' => $docId,
+            'receipt_status' => 'returned_for_revision',
+            'remarks' => 'Attach notarized certification',
+        ]);
 
         $pdf2 = UploadedFile::fake()->createWithContent('mooe_req_v2.pdf', "%PDF-1.4\nRevised\n%%EOF");
         $this->asToken($recordsToken)
@@ -1381,12 +1387,12 @@ class DocsTrackApiTest extends TestCase
         $this->asToken($sgodToken)
             ->postJson("/api/v1/documents/{$docId}/acknowledge")
             ->assertStatus(422)
-            ->assertJsonPath('code', 'QR_VERIFICATION_REQUIRED');
+            ->assertJsonPath('code', 'PHONE_CONFIRMATION_REQUIRED');
 
         $this->asToken($sgodToken)
             ->postJson("/api/v1/documents/{$docId}/acknowledge", ['verification_code' => 'wrong-token-0000'])
             ->assertStatus(422)
-            ->assertJsonPath('code', 'QR_VERIFICATION_MISMATCH');
+            ->assertJsonPath('code', 'PHONE_CONFIRMATION_REQUIRED');
 
         // Recipient notification masks the document title & tracking code until QR scan
         $notifRes = $this->asToken($sgodToken)
@@ -1416,11 +1422,8 @@ class DocsTrackApiTest extends TestCase
             ->assertJsonPath('data.id', $docId)
             ->assertJsonPath('data.title', 'QR-Gated Division Memorandum');
 
-        // Once SGOD acknowledges with the verified QR token, full document, comments & presigned access unlock immediately
-        $this->asToken($sgodToken)
-            ->postJson("/api/v1/documents/{$docId}/acknowledge", [
-                'verification_code' => "TRC-QR:DOC:{$qrToken}",
-            ])
+        // Once SGOD confirms on the phone, full document, comments & presigned access unlock immediately
+        $this->confirmByPhone($docId, $sgodToken)
             ->assertOk()
             ->assertJsonPath('data.lifecycle_status', 'in_review')
             ->assertJsonPath('data.is_sealed', false)
@@ -1471,7 +1474,7 @@ class DocsTrackApiTest extends TestCase
         $this->assertNotSame($pulseBefore['fingerprint'], $pulseAfter['fingerprint']);
     }
 
-    public function test_soft_copy_desktop_mobile_unlock_qr_short_code_and_password_fallback(): void
+    public function test_soft_copy_is_received_only_by_phone_confirmation(): void
     {
         $budgetToken = $this->loginAs('budget@tracely.app', 'Tracely Web');
         $opsToken = $this->loginAs('ops@tracely.app', 'Tracely Web');
@@ -1559,12 +1562,12 @@ class DocsTrackApiTest extends TestCase
             ->assertJsonPath('data.is_sealed', false)
             ->assertJsonPath('data.title', 'Soft Copy Short Code Test Two');
 
-        // 3. Dispatch Soft Copy #3 to test Account Password fallback (wrong rejected, correct unlocks & saves in Track)
+        // 3. Neither a password nor the web browser can confirm a soft copy; only the phone can
         $pdf3 = UploadedFile::fake()->createWithContent('soft_sync_3.pdf', '%PDF-1.4 soft copy password fallback');
         $sha3 = hash_file('sha256', $pdf3->getRealPath());
         $doc3 = $this->asToken($budgetToken)
             ->post('/api/v1/documents', [
-                'title' => 'Soft Copy Password Fallback Three',
+                'title' => 'Soft Copy Phone Only Three',
                 'category_id' => 'cat-1',
                 'confidentiality_tier' => 'standard_internal',
                 'recipient_user_id' => 'usr-sgod-1',
@@ -1575,17 +1578,27 @@ class DocsTrackApiTest extends TestCase
             ->json('data');
 
         $this->asToken($opsToken)
-            ->postJson("/api/v1/documents/{$doc3['id']}/acknowledge", ['password' => 'WrongPass999!'])
-            ->assertStatus(422)
-            ->assertJsonPath('code', 'INVALID_PASSWORD');
-
-        $this->asToken($opsToken)
             ->postJson("/api/v1/documents/{$doc3['id']}/acknowledge", [
                 'password' => DatabaseSeeder::DEV_DEFAULT_PASSWORD,
             ])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'PHONE_CONFIRMATION_REQUIRED');
+
+        $challenge3 = $this->asToken($opsToken)
+            ->postJson("/api/v1/documents/{$doc3['id']}/unlock-challenge")
+            ->assertCreated()
+            ->json();
+
+        $this->asToken($opsToken)
+            ->postJson('/api/v1/qr/consume-unlock', ['code' => $challenge3['short_code']])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'PHONE_CONFIRMATION_REQUIRED');
+
+        $this->asToken($opsMobileToken)
+            ->postJson('/api/v1/qr/consume-unlock', ['code' => $challenge3['short_code']])
             ->assertOk()
             ->assertJsonPath('data.is_sealed', false)
-            ->assertJsonPath('data.title', 'Soft Copy Password Fallback Three')
+            ->assertJsonPath('data.title', 'Soft Copy Phone Only Three')
             ->assertJsonPath('data.lifecycle_status', 'in_review');
 
         $this->assertDatabaseHas('external_milestones', [
@@ -1597,7 +1610,7 @@ class DocsTrackApiTest extends TestCase
             'action' => 'acknowledged',
         ]);
 
-        // 4. Hard Copy MUST reject BOTH Desktop unlock challenge AND password fallback
+        // 4. Hard Copy MUST reject the Desktop unlock challenge
         $hardDoc = $this->asToken($budgetToken)
             ->postJson('/api/v1/documents/hard-copy', [
                 'title' => 'Physical Folder Strictly QR Gated',
@@ -1614,13 +1627,6 @@ class DocsTrackApiTest extends TestCase
             ->postJson("/api/v1/documents/{$hardDoc['id']}/unlock-challenge")
             ->assertStatus(422)
             ->assertJsonPath('code', 'UNLOCK_CHALLENGE_DIGITAL_ONLY');
-
-        $this->asToken($opsToken)
-            ->postJson("/api/v1/documents/{$hardDoc['id']}/acknowledge", [
-                'password' => DatabaseSeeder::DEV_DEFAULT_PASSWORD,
-            ])
-            ->assertStatus(422)
-            ->assertJsonPath('code', 'PASSWORD_UNLOCK_NOT_ALLOWED');
     }
 
     public function test_security_hardening_routing_templates_analytics_password_reset_and_server_pagination(): void

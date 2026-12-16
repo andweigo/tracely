@@ -50,7 +50,6 @@ import { ActionRemarksSheet, RemarksActionMode } from '../sheets/ActionRemarksSh
 import { CameraCaptureSheet } from '../sheets/CameraCaptureSheet';
 import { ForwardSheet } from '../sheets/ForwardSheet';
 import { OpaqueQrModal } from '../sheets/OpaqueQrModal';
-import { PasswordUnlockModal } from '../sheets/PasswordUnlockModal';
 import { PresignedViewerModal } from '../sheets/PresignedViewerModal';
 import { QrTokenEntryModal } from '../sheets/QrTokenEntryModal';
 import { RevisionUploadSheet } from '../sheets/RevisionUploadSheet';
@@ -101,7 +100,6 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
     listDocumentComments,
     addDocumentComment,
     acknowledgeReceipt,
-    unlockSoftCopyWithPassword,
     scanQr,
     recallTransfer,
     declineMisrouted,
@@ -121,7 +119,6 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
   const [showMoreActions, setShowMoreActions] = useState(false);
   const [showAckSheet, setShowAckSheet] = useState(false);
   const [showManualUnlockModal, setShowManualUnlockModal] = useState(false);
-  const [showPasswordUnlockModal, setShowPasswordUnlockModal] = useState(false);
   const [inlineUnlockCode, setInlineUnlockCode] = useState('');
   const [inlineUnlockError, setInlineUnlockError] = useState<string | null>(null);
   const [submittingInlineCode, setSubmittingInlineCode] = useState(false);
@@ -409,18 +406,6 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
               <Text style={styles.scanActionText}>Enter Code Manually</Text>
             </Pressable>
 
-            {isSoftCopy ? (
-              <Pressable
-                testID="mobile-detail-password-fallback-btn"
-                onPress={() => setShowPasswordUnlockModal(true)}
-                style={styles.lockPasswordLink}
-              >
-                <KeyRound size={13} color={SDO_COLORS.navy} />
-                <Text style={styles.lockPasswordLinkText}>
-                  No desktop nearby? Unlock with Password
-                </Text>
-              </Pressable>
-            ) : null}
           </View>
         </ScrollView>
 
@@ -476,18 +461,6 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
             );
           }}
         />
-
-        {isSoftCopy ? (
-          <PasswordUnlockModal
-            open={showPasswordUnlockModal}
-            isBusy={isBusy}
-            fromOfficeLabel={fromOffice.code}
-            onClose={() => setShowPasswordUnlockModal(false)}
-            onSubmitPassword={async (password) => {
-              await unlockSoftCopyWithPassword(doc, password);
-            }}
-          />
-        ) : null}
 
         {remarksMode === 'decline_misrouted' ? (
           <ActionRemarksSheet
@@ -2159,21 +2132,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-  },
-  lockPasswordLink: {
-    marginTop: 2,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  lockPasswordLinkText: {
-    fontFamily: SDO_FONTS.sans,
-    fontSize: 12,
-    fontWeight: '700',
-    color: SDO_COLORS.navy,
   },
   sealedDetailQrBtn: {
     alignSelf: 'center',

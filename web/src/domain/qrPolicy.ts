@@ -171,7 +171,6 @@ export interface WebBackendGateway {
     remarks?: string,
     proofPhoto?: { file: File; sha256Checksum: string } | null,
     verificationCode?: string,
-    password?: string,
   ): Promise<import('./types').DocumentRecord>;
   createUnlockChallenge?(
     documentId: string,

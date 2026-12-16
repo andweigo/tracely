@@ -1,3 +1,4 @@
+import { ForwardModal } from '../components/Modals';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
@@ -79,9 +80,24 @@ export const DashboardPage: React.FC = () => {
     categories,
     folderAppearance,
     getSentContributions,
+    personnelDirectory,
+    forwardDocument,
+    batchForwardDocuments,
     openDocument,
     navigate,
   } = useWebApp();
+
+  const [forwardDoc, setForwardDoc] = useState<DocumentRecord | null>(null);
+  const openDocs = documents.filter(
+    (d) => d.lifecycleStatus !== 'approved' && d.lifecycleStatus !== 'archived',
+  );
+  const toDo = openDocs.filter(
+    (d) =>
+      actor &&
+      (isPendingReceiptForActor(d, actor) ||
+        (d.currentOffice.id === actor.office.id && !isPendingSentByActor(d, actor))),
+  );
+  const waitingCount = openDocs.length - toDo.length;
 
   const [flowScope, setFlowScope] = useState<RoutingScopeFilter>('office');
   const [selectedJourneyDocId, setSelectedJourneyDocId] = useState<string | null>(null);
@@ -406,6 +422,60 @@ export const DashboardPage: React.FC = () => {
       data-testid="web-dashboard-page"
       style={{ display: 'flex', flexDirection: 'column', gap: 20, padding: '4px 0 24px' }}
     >
+      <section data-testid="web-home-todo" className="card-list" style={{ maxWidth: 820, width: '100%', margin: '0 auto' }}>
+        <h3 className="section-title">Needs your action ({toDo.length})</h3>
+        {toDo.length === 0 ? <p className="field-hint">Nothing waiting for you.</p> : null}
+        {toDo.slice(0, 5).map((d) => {
+          const incoming = Boolean(actor) && isPendingReceiptForActor(d, actor!);
+          return (
+            <div key={d.id} className="doc-card" style={{ cursor: 'default' }}>
+              <span className="mono doc-tracking-code">{d.trackingCode}</span>
+              <h4 className="doc-title">{d.isSealed ? 'Sealed Document' : d.title}</h4>
+              <div className="doc-actions">
+                {incoming ? (
+                  <button type="button" className="btn btn-amber" onClick={() => openDocument(d.id)}>
+                    Receive
+                  </button>
+                ) : (
+                  <>
+                    <button type="button" className="btn btn-amber" onClick={() => setForwardDoc(d)}>
+                      Forward
+                    </button>
+                    <button type="button" className="btn btn-outline" onClick={() => openDocument(d.id)}>
+                      Open
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        {toDo.length > 5 ? (
+          <button type="button" className="btn btn-soft" onClick={() => navigate('inbox')}>
+            See all in Inbox
+          </button>
+        ) : null}
+        <button type="button" className="btn btn-soft" onClick={() => navigate('inbox')}>
+          Waiting on others ({waitingCount})
+        </button>
+      </section>
+
+      <ForwardModal
+        open={Boolean(forwardDoc)}
+        documents={forwardDoc ? [forwardDoc] : undefined}
+        personnel={personnelDirectory}
+        actorId={actor?.id}
+        onForward={async (docId, recId, remarks) => {
+          await forwardDocument(docId, recId, remarks);
+        }}
+        onForwardBatch={async (docIds, recId, remarks) => {
+          await batchForwardDocuments(docIds, recId, remarks);
+        }}
+        onClose={() => setForwardDoc(null)}
+      />
+
+      <details className="fold">
+        <summary className="section-title">ID card, recent tracking and folders</summary>
       {/* SECTION 0: User Identity & Desk Pass */}
       <section
         style={{
@@ -1142,6 +1212,7 @@ export const DashboardPage: React.FC = () => {
           </button>
         </div>
       </section>
+      </details>
     </div>
   );
 };

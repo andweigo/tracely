@@ -16,7 +16,6 @@ import { MobileScreenHeader } from '../components/MobileTopBars';
 import { ScanToReceiveCard } from '../components/ScanToReceiveCard';
 import { SealedQrCard } from '../components/SealedQrCard';
 import { ActionRemarksSheet } from '../sheets/ActionRemarksSheet';
-import { PasswordUnlockModal } from '../sheets/PasswordUnlockModal';
 import { TrackDocumentSheet } from '../sheets/TrackDocumentSheet';
 import { SDO_COLORS, SDO_FONTS } from '../theme/tokens';
 import { formatClockTime } from '../utils/formatters';
@@ -33,7 +32,6 @@ export const ScannerScreen: React.FC = () => {
     declineMisrouted,
     scanQr,
     acknowledgeReceipt,
-    unlockSoftCopyWithPassword,
     setActiveTab,
     scannerPaused,
     setScannerPaused,
@@ -44,7 +42,6 @@ export const ScannerScreen: React.FC = () => {
 
   const [showTrackSheet, setShowTrackSheet] = useState(false);
   const [declineTarget, setDeclineTarget] = useState<Document | null>(null);
-  const [passwordTarget, setPasswordTarget] = useState<Document | null>(null);
   const [targetCodeInput, setTargetCodeInput] = useState('');
   const [targetCodeError, setTargetCodeError] = useState<string | null>(null);
   const [submittingTargetCode, setSubmittingTargetCode] = useState(false);
@@ -68,7 +65,7 @@ export const ScannerScreen: React.FC = () => {
       if (!clean) {
         setTargetCodeError(
           isSoftCopyTarget
-            ? 'Enter the 6-char Unlock Code from Tracely Web or tracking code.'
+            ? 'Enter the 6-char Unlock Code from Tracely Web.'
             : "Enter the Tracking Code from the sender's routing slip.",
         );
       }
@@ -84,7 +81,7 @@ export const ScannerScreen: React.FC = () => {
       if (resolved.kind !== 'document_authorized') {
         throw new Error(
           isSoftCopyTarget
-            ? 'Enter the 6-char Unlock Code from Tracely Web or tracking code.'
+            ? 'Enter the 6-char Unlock Code from Tracely Web.'
             : "Enter the Tracking Code from the sender's routing slip.",
         );
       }
@@ -194,18 +191,6 @@ export const ScannerScreen: React.FC = () => {
                 </Text>
               ) : null}
             </View>
-            {isSoftCopyTarget && targetedDoc ? (
-              <Pressable
-                testID="mobile-scanner-password-fallback-btn"
-                onPress={() => setPasswordTarget(targetedDoc)}
-                style={styles.passwordFallbackBtn}
-              >
-                <KeyRound size={13} color={SDO_COLORS.navy} />
-                <Text style={styles.passwordFallbackText}>
-                  No desktop nearby? Unlock with Password
-                </Text>
-              </Pressable>
-            ) : null}
           </View>
         ) : null}
 
@@ -319,23 +304,6 @@ export const ScannerScreen: React.FC = () => {
         open={showTrackSheet}
         onClose={() => setShowTrackSheet(false)}
       />
-
-      <PasswordUnlockModal
-        open={Boolean(passwordTarget)}
-        isBusy={isBusy}
-        fromOfficeLabel={
-          passwordTarget
-            ? (passwordTarget.latestTransaction?.fromOffice.code ?? passwordTarget.originOffice.code)
-            : undefined
-        }
-        onClose={() => setPasswordTarget(null)}
-        onSubmitPassword={async (password) => {
-          if (!passwordTarget) return;
-          const unlocked = await unlockSoftCopyWithPassword(passwordTarget, password);
-          setPasswordTarget(null);
-          openDocument(unlocked.id);
-        }}
-      />
     </View>
   );
 };
@@ -383,24 +351,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-  },
-  passwordFallbackBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: SDO_COLORS.amberBorder,
-    backgroundColor: SDO_COLORS.surface,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-  },
-  passwordFallbackText: {
-    fontFamily: SDO_FONTS.sans,
-    fontSize: 12,
-    fontWeight: '700',
-    color: SDO_COLORS.navy,
   },
   targetIcon: {
     width: 32,

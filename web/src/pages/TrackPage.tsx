@@ -1,3 +1,4 @@
+import { MoreMenu } from '../components/MoreMenu';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Download, MapPin, Printer, Search, X } from 'lucide-react';
 import { DocumentLifecycleStatus, DocumentTrackingSnapshot } from '../domain/types';
@@ -133,7 +134,7 @@ export const TrackPage: React.FC = () => {
           ) : null}
         </div>
         <button type="submit" className="btn btn-primary" disabled={isBusy}>
-          Lookup Code
+          Search
         </button>
       </form>
 
@@ -196,7 +197,7 @@ export const TrackPage: React.FC = () => {
               Tracked ({filtered.length})
             </h3>
             {filtered.length > 0 ? (
-              <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <MoreMenu>
                 <button
                   type="button"
                   className="btn btn-soft"
@@ -216,7 +217,7 @@ export const TrackPage: React.FC = () => {
                 >
                   <Printer size={13} /> Print Log
                 </button>
-              </div>
+              </MoreMenu>
             ) : null}
           </div>
 
@@ -234,7 +235,7 @@ export const TrackPage: React.FC = () => {
               </h4>
               <p className="empty-desc">
                 {query.trim()
-                  ? 'Click Lookup Code to check the server.'
+                  ? 'Click Search to check the server.'
                   : actor
                     ? 'Documents sent by your office appear here.'
                     : 'Enter a tracking code above.'}

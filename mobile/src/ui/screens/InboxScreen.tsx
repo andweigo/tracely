@@ -591,7 +591,7 @@ export const InboxScreen: React.FC = () => {
                     if (resolved.kind !== 'document_authorized') {
                       throw new Error(
                         target.copyFormat === DocumentCopyFormat.DIGITAL
-                          ? 'Enter the 6-char Unlock Code from Tracely Web or tracking code.'
+                          ? 'Enter the 6-char Unlock Code from Tracely Web.'
                           : "Enter the Tracking Code from the sender's routing slip.",
                       );
                     }

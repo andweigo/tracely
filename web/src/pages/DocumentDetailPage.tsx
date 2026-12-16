@@ -1,3 +1,4 @@
+import { MoreMenu } from '../components/MoreMenu';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
@@ -12,7 +13,6 @@ import {
   History,
   Keyboard,
   Lock,
-  MessageSquare,
   Pencil,
   Plus,
   QrCode,
@@ -175,6 +175,7 @@ export const DocumentDetailPage: React.FC = () => {
 
   const latestTx = doc.transactions[doc.transactions.length - 1] ?? null;
   const pendingSentByMe = isPendingSentByActor(doc, actor);
+  const receivedTx = latestTx?.status === 'acknowledged' ? latestTx : null;
   const pendingAtMyOffice = isPendingReceiptForActor(doc, actor) || Boolean(doc.isSealed);
   const inMyCustody =
     Boolean(actor) &&
@@ -352,13 +353,13 @@ export const DocumentDetailPage: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 820, margin: '0 auto', width: '100%' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <button type="button" className="btn btn-outline" onClick={closeDocument}>
           <ArrowLeft size={15} /> Back to Inbox
         </button>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <MoreMenu>
           {!pendingAtMyOffice ? (
             <button type="button" className="btn btn-outline" onClick={() => setShowQrModal(true)}>
               <QrCode size={15} /> Routing QR Slip
@@ -374,10 +375,32 @@ export const DocumentDetailPage: React.FC = () => {
           >
             <History size={15} /> Audit Trail
           </button>
-        </div>
+          {inMyCustody && !isFinalized ? (
+            <>
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={isBusy}
+                onClick={() => setShowEditModal(true)}
+              >
+                <Pencil size={15} /> Edit Details
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                data-testid="web-doc-attach-file-btn"
+                disabled={isBusy}
+                onClick={() => setShowRevisionModal(true)}
+              >
+                <Plus size={15} />{' '}
+                {hasDigitalFiles ? 'Attach Signed / Updated File' : 'Attach Soft Copy (v1)'}
+              </button>
+            </>
+          ) : null}
+        </MoreMenu>
       </div>
 
-      <div className="dashboard-grid">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         <div className="dashboard-left">
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -409,6 +432,18 @@ export const DocumentDetailPage: React.FC = () => {
                     {doc.physicalPageCount ? ` · ${doc.physicalPageCount} pages` : ''}
                   </div>
                 </div>
+              </div>
+            ) : null}
+
+            {inMyCustody && !isFinalized && actor ? (
+              <div className="card-soft" data-testid="web-doc-with-you" style={{ fontSize: 13 }}>
+                <strong>With you ({actor.office.code})</strong>
+                {receivedTx?.receivedAt ? (
+                  <div className="field-hint">
+                    Received {formatCompactDate(receivedTx.receivedAt)} {formatClockTime(receivedTx.receivedAt)} from{' '}
+                    {receivedTx.fromOffice.code}
+                  </div>
+                ) : null}
               </div>
             ) : null}
 
@@ -532,24 +567,6 @@ export const DocumentDetailPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    className="btn btn-outline"
-                    disabled={isBusy}
-                    onClick={() => setShowEditModal(true)}
-                  >
-                    <Pencil size={15} /> Edit Details
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    data-testid="web-doc-attach-file-btn"
-                    disabled={isBusy}
-                    onClick={() => setShowRevisionModal(true)}
-                  >
-                    <Plus size={15} />{' '}
-                    {hasDigitalFiles ? 'Attach Signed / Updated File' : 'Attach Soft Copy (v1)'}
-                  </button>
-                  <button
-                    type="button"
                     className="btn btn-danger-outline"
                     disabled={isBusy}
                     onClick={() => setReasonMode('return')}
@@ -603,11 +620,11 @@ export const DocumentDetailPage: React.FC = () => {
           </div>
 
           {!pendingAtMyOffice && sortedVersions.length > 0 ? (
-            <div
-              className="card"
+            <details
+              className="card fold"
               data-testid="web-doc-change-history"
-              style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
             >
+              <summary className="section-title">Change history ({sortedVersions.length})</summary>
               <div className="section-header-row">
                 <h4 className="section-title" style={{ fontSize: 15, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
                   <FileCheck2 size={16} color="var(--navy)" />
@@ -750,12 +767,12 @@ export const DocumentDetailPage: React.FC = () => {
                   );
                 })}
               </div>
-            </div>
+            </details>
           ) : null}
 
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <h4 className="section-title" style={{ fontSize: 15 }}>
-              Routing & Custody Timeline ({doc.transactions.length})
+              Where it has been ({doc.transactions.length})
             </h4>
             {doc.transactions.length === 0 ? (
               <p className="field-hint" style={{ margin: 0 }}>
@@ -864,6 +881,7 @@ export const DocumentDetailPage: React.FC = () => {
                     );
                   })}
                 </div>
+                {doc.transactions.length > TIMELINE_PER_PAGE ? (
                 <PaginationBar
                   totalItems={doc.transactions.length}
                   page={pagedTimeline.safePage}
@@ -873,24 +891,13 @@ export const DocumentDetailPage: React.FC = () => {
                   testId="web-doc-timeline-pagination"
                   compact
                 />
+                ) : null}
               </>
             )}
           </div>
 
-          <div
-            className="card"
-            data-testid="web-document-comments"
-            style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <MessageSquare size={15} color="var(--navy)" />
-                <h4 className="section-title" style={{ fontSize: 15 }}>
-                  Notes ({comments.length})
-                </h4>
-              </div>
-            </div>
-
+          <details className="card fold" data-testid="web-document-comments">
+            <summary className="section-title">Notes ({comments.length})</summary>
             {comments.length === 0 ? (
               <p className="field-hint" style={{ margin: 0 }}>
                 No notes yet.
@@ -982,11 +989,12 @@ export const DocumentDetailPage: React.FC = () => {
                 </div>
               </form>
             ) : null}
-          </div>
+          </details>
         </div>
 
         <aside className="dashboard-right">
-          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <details className="card fold">
+            <summary className="section-title">Files ({doc.versions.length})</summary>
             <div className="section-header-row">
               <h4 className="section-title" style={{ fontSize: 15 }}>
                 Digital Attachments ({doc.versions.length})
@@ -1155,7 +1163,7 @@ export const DocumentDetailPage: React.FC = () => {
                 />
               </>
             )}
-          </div>
+          </details>
         </aside>
       </div>
 

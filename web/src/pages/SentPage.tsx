@@ -1,3 +1,4 @@
+import { MoreMenu } from '../components/MoreMenu';
 import React, { useMemo, useState } from 'react';
 import {
   ArrowUpDown,
@@ -139,30 +140,6 @@ export const SentPage: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div className="sent-stats-strip">
-        <div className="sent-stat-card">
-          <span className="sent-stat-label">Total Sent</span>
-          <strong className="sent-stat-val tabular">{counts.total}</strong>
-        </div>
-        <div className="sent-stat-card">
-          <span className="sent-stat-label">Awaiting Receipt</span>
-          <strong className="sent-stat-val tabular" style={{ color: 'var(--amber-text)' }}>
-            {counts.pending}
-          </strong>
-        </div>
-        <div className="sent-stat-card">
-          <span className="sent-stat-label">Received</span>
-          <strong className="sent-stat-val tabular" style={{ color: 'var(--emerald-text)' }}>
-            {counts.acknowledged}
-          </strong>
-        </div>
-        <div className="sent-stat-card">
-          <span className="sent-stat-label">Returned</span>
-          <strong className="sent-stat-val tabular" style={{ color: 'var(--rose-text)' }}>
-            {counts.returned}
-          </strong>
-        </div>
-      </div>
 
       <div className="sent-controls-row">
         <div className="search-box" style={{ flex: 1, minWidth: 240 }}>
@@ -199,6 +176,7 @@ export const SentPage: React.FC = () => {
           </select>
         </label>
 
+        <MoreMenu>
         <button
           type="button"
           className="btn btn-outline"
@@ -216,11 +194,6 @@ export const SentPage: React.FC = () => {
         >
           <Download size={14} /> Export CSV
         </button>
-
-        <button type="button" className="btn btn-primary" onClick={() => navigate('send')}>
-          <Send size={14} /> New Dispatch
-        </button>
-      </div>
 
       <div className="sent-date-row" role="group" aria-label="Sent date range filter">
         <span className="sent-select-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -240,6 +213,13 @@ export const SentPage: React.FC = () => {
           </button>
         ))}
       </div>
+        </MoreMenu>
+
+        <button type="button" className="btn btn-primary" onClick={() => navigate('send')}>
+          <Send size={14} /> New Dispatch
+        </button>
+      </div>
+
 
       <div className="tab-scroll-row" role="tablist" aria-label="Sent status filter">
         {statusTabs.map((tab) => {
@@ -385,13 +365,11 @@ export const SentPage: React.FC = () => {
                   >
                     Open
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    onClick={() => setQrDoc(doc)}
-                  >
-                    <QrCode size={14} /> QR Slip
-                  </button>
+                  <MoreMenu>
+                    <button type="button" className="btn btn-outline" onClick={() => setQrDoc(doc)}>
+                      <QrCode size={14} /> QR Slip
+                    </button>
+                  </MoreMenu>
                   {canRecall ? (
                     <FuseButton
                       label="Recall"

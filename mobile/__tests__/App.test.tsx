@@ -1492,8 +1492,8 @@ describe('DocsTracker React Native App', () => {
 
     expect(renderer.root.findAllByProps({ testID: 'mobile-scanner-target-banner' }).length).toBeGreaterThan(0);
     expect(
-      renderer.root.findAllByProps({ testID: 'mobile-scanner-password-fallback-btn' }).length,
-    ).toBeGreaterThan(0);
+      renderer.root.findAllByProps({ testID: 'mobile-scanner-password-fallback-btn' }),
+    ).toHaveLength(0);
 
     // Unlock using manual tracking code entry in Scanner (case-insensitive SDO-OM-2026-000142)
     const enterCodeBtn = renderer.root.findAll(
@@ -1641,7 +1641,7 @@ describe('DocsTracker React Native App', () => {
     expect(completedScreenText).toContain('Approved & Released');
   });
 
-  test('unlocks Soft Copy via 6-char Tracely Web code and via Mobile Password Fallback', async () => {
+  test('unlocks Soft Copy via 6-char Tracely Web code, with no password fallback', async () => {
     // Part A: 6-char Tracely Web Unlock Code auto-unlocks & opens the document immediately
     const first = createTestAppDependencies({ authenticatedUserId: 'usr-budget-1' });
     first.docRepo.seedUnlockChallenge({
@@ -1687,59 +1687,6 @@ describe('DocsTracker React Native App', () => {
     // Immediately auto-opens unlocked document without an extra Confirm step
     expect(rendererA.root.findAllByProps({ testID: 'mobile-qr-lock-gate' })).toHaveLength(0);
     expect(extractRenderedText(rendererA.toJSON())).toContain(
-      'Q4 School DRRM Minor Repair Funding Request',
-    );
-
-    // Part B: Mobile Password Fallback ("No desktop nearby? Unlock with Password")
-    const second = createTestAppDependencies({ authenticatedUserId: 'usr-budget-1' });
-    const rendererB = await mountApp(<App dependencies={second.deps} requireAuth />);
-
-    const sealedTriggerB = rendererB.root.findByProps({
-      testID: 'mobile-sealed-qr-trigger-doc-142',
-    });
-    await ReactTestRenderer.act(async () => {
-      sealedTriggerB.props.onPress();
-    });
-
-    const pwFallbackBtn = rendererB.root.findByProps({
-      testID: 'mobile-scanner-password-fallback-btn',
-    });
-    await ReactTestRenderer.act(async () => {
-      pwFallbackBtn.props.onPress();
-    });
-
-    const pwInput = rendererB.root.findByProps({ testID: 'mobile-password-unlock-input' });
-    const pwSubmit = rendererB.root.findByProps({ testID: 'mobile-password-unlock-submit' });
-
-    // Wrong password displays inline error and keeps document locked
-    await ReactTestRenderer.act(async () => {
-      pwInput.props.onChangeText('WrongPassword!');
-    });
-    await ReactTestRenderer.act(async () => {
-      await pwSubmit.props.onPress();
-    });
-    expect(
-      rendererB.root.findAllByProps({ testID: 'mobile-password-unlock-error' }).length,
-    ).toBeGreaterThan(0);
-
-    // Correct password confirms receipt (logged in Track) and opens unlocked document
-    await ReactTestRenderer.act(async () => {
-      pwInput.props.onChangeText('Tracely#2026');
-    });
-    await ReactTestRenderer.act(async () => {
-      await pwSubmit.props.onPress();
-    });
-
-    expect(second.docRepo.acknowledgedPayloads).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          documentId: 'doc-142',
-          password: 'Tracely#2026',
-        }),
-      ]),
-    );
-    expect(rendererB.root.findAllByProps({ testID: 'mobile-qr-lock-gate' })).toHaveLength(0);
-    expect(extractRenderedText(rendererB.toJSON())).toContain(
       'Q4 School DRRM Minor Repair Funding Request',
     );
   });

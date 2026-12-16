@@ -4824,35 +4824,6 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-.unlock-code-attach-form {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 14px;
-  background: var(--surface-soft);
-  border: 1px solid var(--border);
-  transition: border-color 180ms ease, box-shadow 180ms ease;
-}
-
-.unlock-code-attach-highlight {
-  border-color: var(--amber);
-  box-shadow: 0 0 0 3px rgba(243, 179, 42, 0.24);
-}
-
-.unlock-code-inline-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-
-.unlock-code-inline-row .input {
-  flex: 1;
-  min-width: 0;
-}
-
 /* ---------- Inbox Web Notifications Banner & Bottom Nav Badge ---------- */
 .inbox-notif-banner {
   background: var(--sky-soft);
@@ -4910,8 +4881,70 @@ body,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .unlock-qr-frame-btn,
-  .unlock-code-attach-form {
+  .unlock-qr-frame-btn {
     transition: none;
   }
+}
+
+.topbar-sub {
+  display: none;
+}
+
+.more-menu {
+  position: relative;
+}
+
+.more-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.more-menu-list {
+  position: absolute;
+  right: 0;
+  z-index: 20;
+  min-width: 220px;
+  margin-top: 4px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.more-menu-list .btn {
+  justify-content: flex-start;
+}
+
+.fold > summary {
+  cursor: pointer;
+}
+
+.fold[open] > summary {
+  margin-bottom: 12px;
+}
+
+.fold > * + * {
+  margin-top: 10px;
+}
+
+.send-workspace {
+  display: flex;
+  flex-direction: column;
+  max-width: 680px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* Issued slip card shows above the form right after sending. */
+.send-aside {
+  order: -1;
+  position: static;
+}
+
+.send-aside:empty {
+  display: none;
 }

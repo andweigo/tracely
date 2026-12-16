@@ -41,7 +41,6 @@ import { buildLocalSentContributions } from '../components/SentContributionGraph
 import {
   AUTH_REQUIRED,
   DEFAULT_API_BASE_URL,
-  parseOpaqueQrToken,
   PRODUCTION_API_BASE_URL,
   STORAGE_KEY_API_URL,
   validateApiBaseUrl,
@@ -204,11 +203,8 @@ export interface WebContextValue {
     remarks?: string,
     proofPhoto?: { file: File; sha256Checksum: string } | null,
     verificationCode?: string,
-    password?: string,
   ): Promise<DocumentRecord>;
   createUnlockChallenge(documentId: string): Promise<DocumentUnlockChallenge>;
-  unlockWithCode(documentId: string, rawCode: string): Promise<DocumentRecord>;
-  unlockWithPassword(documentId: string, password: string): Promise<DocumentRecord>;
   batchAcknowledgeReceipts(
     items: ReadonlyArray<string | { readonly documentId: string; readonly verificationCode?: string }>,
     remarks?: string,
@@ -2001,92 +1997,21 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
       });
     },
     refreshWorkspaceSilent: refreshWorkspaceSilentStable,
-    acknowledgeReceipt: async (documentId, remarks, proofPhoto, verificationCode, password) =>
+    acknowledgeReceipt: async (documentId, remarks, proofPhoto, verificationCode) =>
       runAction(async () => {
         const updated = await activeGateway.acknowledgeReceipt(
           documentId,
           remarks,
           proofPhoto,
           verificationCode,
-          password,
         );
         unlockChallengesRef.current.delete(documentId);
         upsertDocument(updated);
         setSoftCopyUnlockDocId((curr) => (curr === documentId ? null : curr));
         setHardCopyReceiveDocId((curr) => (curr === documentId ? null : curr));
         return updated;
-      }, proofPhoto ? 'Custody receipt confirmed with verified proof photo.' : password ? 'Password verified — document unlocked & saved in Track.' : 'Receipt verified — document unlocked & custody confirmed.'),
+      }, proofPhoto ? 'Custody receipt confirmed with verified proof photo.' : 'Receipt verified — document unlocked & custody confirmed.'),
     createUnlockChallenge: createUnlockChallengeStable,
-    unlockWithCode: async (documentId, rawCode) =>
-      runAction(async () => {
-        const clean = rawCode.trim();
-        const parsed = parseOpaqueQrToken(clean);
-        if (parsed.kind === 'unlock_challenge') {
-          let unlocked: DocumentRecord;
-          if (activeGateway.consumeUnlockChallenge) {
-            unlocked = await activeGateway.consumeUnlockChallenge(clean, documentId);
-          } else {
-            const resolved = await activeGateway.resolveQr(clean);
-            if (resolved.kind === 'document_denied') {
-              throw new Error(resolved.reason);
-            }
-            if (resolved.kind !== 'document_authorized') {
-              throw new Error('Enter a valid 6-character unlock code or tracking code.');
-            }
-            if (resolved.document.id !== documentId) {
-              throw new Error('This unlock code belongs to a different sealed document.');
-            }
-            unlocked = resolved.document;
-          }
-          unlockChallengesRef.current.delete(documentId);
-          upsertDocument(unlocked);
-          setSoftCopyUnlockDocId((curr) => (curr === documentId ? null : curr));
-          setHardCopyReceiveDocId((curr) => (curr === documentId ? null : curr));
-          return unlocked;
-        }
-        if (parsed.kind === 'document') {
-          const resolved = await activeGateway.resolveQr(clean);
-          if (resolved.kind === 'document_denied') {
-            throw new Error(resolved.reason);
-          }
-          if (resolved.kind !== 'document_authorized') {
-            throw new Error('Enter the 6-character unlock code or routing Tracking Code.');
-          }
-          if (resolved.document.id !== documentId) {
-            throw new Error('This code belongs to a different document transfer.');
-          }
-          if (resolved.sentByActor || isPendingSentByActor(resolved.document, actor)) {
-            throw new Error('Senders cannot confirm receipt of their own transfer.');
-          }
-          const unlocked = await activeGateway.acknowledgeReceipt(
-            documentId,
-            undefined,
-            undefined,
-            resolved.verificationCode ?? clean,
-          );
-          unlockChallengesRef.current.delete(documentId);
-          upsertDocument(unlocked);
-          setSoftCopyUnlockDocId((curr) => (curr === documentId ? null : curr));
-          setHardCopyReceiveDocId((curr) => (curr === documentId ? null : curr));
-          return unlocked;
-        }
-        throw new Error('Enter the 6-character unlock code or routing Tracking Code for this document.');
-      }, 'Code verified — document unlocked & custody confirmed.'),
-    unlockWithPassword: async (documentId, password) =>
-      runAction(async () => {
-        const updated = await activeGateway.acknowledgeReceipt(
-          documentId,
-          undefined,
-          undefined,
-          undefined,
-          password,
-        );
-        unlockChallengesRef.current.delete(documentId);
-        upsertDocument(updated);
-        setSoftCopyUnlockDocId((curr) => (curr === documentId ? null : curr));
-        setHardCopyReceiveDocId((curr) => (curr === documentId ? null : curr));
-        return updated;
-      }, 'Password verified — receipt logged in Track & document unlocked.'),
     batchAcknowledgeReceipts: async (items, remarks) => {
       if (items.length === 0) return 0;
       return runAction(async () => {

@@ -326,7 +326,6 @@ export interface AppContextValue {
     proofImage?: SanitizedImageResult | null,
     verificationCode?: string,
   ): Promise<void>;
-  unlockSoftCopyWithPassword(document: Document, password: string): Promise<Document>;
   batchAcknowledgeReceipts(
     items: ReadonlyArray<
       Document | { readonly document: Document; readonly verificationCode?: string }
@@ -1725,26 +1724,6 @@ export const AppServiceProvider: React.FC<{
         document.isHardCopy
           ? 'QR verified — physical receipt confirmed & unlocked.'
           : 'QR verified — document unlocked & custody confirmed.',
-      );
-    },
-    unlockSoftCopyWithPassword: async (document, password) => {
-      if (!actor) {
-        throw new Error('Sign in with your Tracely account to confirm receipt.');
-      }
-      return runAsyncAction(
-        async () => {
-          const updated = await services.routingService.acknowledgeReceipt(
-            actor,
-            document,
-            null,
-            undefined,
-            password,
-          );
-          upsertDocument(updated);
-          setScannerTarget((curr) => (curr?.documentId === document.id ? null : curr));
-          return updated;
-        },
-        'Password verified — receipt logged in Track & document unlocked.',
       );
     },
     batchAcknowledgeReceipts: async (items) => {

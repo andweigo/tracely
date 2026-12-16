@@ -1,6 +1,6 @@
+import { MoreMenu } from '../components/MoreMenu';
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   Bell,
   CheckSquare,
   Download,
@@ -9,7 +9,6 @@ import {
   MapPin,
   Printer,
   Search,
-  Send,
   SlidersHorizontal,
   Smartphone,
   Square,
@@ -25,7 +24,6 @@ import { TrackingLocationCard } from '../components/TrackingLocationCard';
 import { buildDocumentsCsv, buildTrackedCsv, downloadCsvFile } from '../utils/exportCsv';
 import { formatRelativeTime } from '../utils/formatters';
 import {
-  countSlaRisks,
   InboxFormatFilter,
   InboxSortMode,
   matchesFormatFilter,
@@ -37,7 +35,7 @@ import {
   isPendingSentByActor,
 } from '../utils/sentFilter';
 
-type QueueTab = 'all' | 'incoming' | 'in_progress' | 'returned' | 'tracked';
+type QueueTab = 'incoming' | 'in_progress' | 'waiting' | 'tracked';
 type FilterChip = 'all' | 'sla_risk' | 'protected' | 'school_tagged';
 const INBOX_ITEMS_PER_PAGE = 15;
 const INBOX_TRACKED_PER_PAGE = 10;
@@ -61,7 +59,7 @@ export const InboxPage: React.FC = () => {
     isBusy,
   } = useWebApp();
 
-  const [queueTab, setQueueTab] = useState<QueueTab>('all');
+  const [tabChoice, setQueueTab] = useState<QueueTab | null>(null);
   const [notifPromptDismissed, setNotifPromptDismissed] = useState<boolean>(() => {
     try {
       return window.sessionStorage.getItem('@tracely/inbox_notif_banner_dismissed') === '1';
@@ -81,31 +79,25 @@ export const InboxPage: React.FC = () => {
   const [declineTarget, setDeclineTarget] = useState<DocumentRecord | null>(null);
   const [forwardTargets, setForwardTargets] = useState<ReadonlyArray<DocumentRecord> | null>(null);
 
-  const counts = useMemo(() => {
-    if (!actor) {
-      return { all: 0, incoming: 0, inProgress: 0, returned: 0, tracked: trackedSnapshots.length };
-    }
-    const incoming = documents.filter((d) => isPendingReceiptForActor(d, actor)).length;
-    const inProgress = documents.filter(
-      (d) =>
-        d.currentOffice.id === actor.office.id &&
-        !isPendingReceiptForActor(d, actor) &&
-        !isPendingSentByActor(d, actor) &&
-        d.lifecycleStatus === 'in_review',
-    ).length;
-    const returned = documents.filter((d) => d.lifecycleStatus === 'returned_for_revision').length;
-    return {
-      all: documents.filter(
-        (d) => d.lifecycleStatus !== 'approved' && d.lifecycleStatus !== 'archived',
-      ).length,
-      incoming,
-      inProgress,
-      returned,
-      tracked: trackedSnapshots.length,
-    };
-  }, [actor, documents, trackedSnapshots]);
-
-  const slaRisks = useMemo(() => countSlaRisks(documents), [documents]);
+  // One open document belongs to exactly one tab.
+  const tabOf = (d: DocumentRecord): QueueTab => {
+    const sentByMe = actor ? isPendingSentByActor(d, actor) : false;
+    if (actor && (isPendingReceiptForActor(d, actor) || (d.isSealed && !sentByMe))) return 'incoming';
+    return d.currentOffice.id === actor?.office.id && !sentByMe ? 'in_progress' : 'waiting';
+  };
+  const openDocs = actor
+    ? documents.filter((d) => d.lifecycleStatus !== 'approved' && d.lifecycleStatus !== 'archived')
+    : [];
+  const counts = {
+    incoming: openDocs.filter((d) => tabOf(d) === 'incoming').length,
+    inProgress: openDocs.filter((d) => tabOf(d) === 'in_progress').length,
+    waiting: openDocs.filter((d) => tabOf(d) === 'waiting').length,
+    tracked: trackedSnapshots.length,
+  };
+  // Open on the first tab that has something in it.
+  const queueTab: QueueTab =
+    tabChoice ??
+    (counts.incoming ? 'incoming' : !counts.inProgress && counts.waiting ? 'waiting' : 'in_progress');
 
   const filteredDocs = useMemo(() => {
     if (!actor || queueTab === 'tracked') return [];
@@ -113,22 +105,7 @@ export const InboxPage: React.FC = () => {
 
     const matched = documents.filter((doc) => {
       if (doc.lifecycleStatus === 'approved' || doc.lifecycleStatus === 'archived') return false;
-      const pendingAtMyOffice = isPendingReceiptForActor(doc, actor);
-      const pendingSentByMe = isPendingSentByActor(doc, actor);
-
-      if (queueTab === 'incoming' && !pendingAtMyOffice) return false;
-      if (
-        queueTab === 'in_progress' &&
-        !(
-          doc.currentOffice.id === actor.office.id &&
-          !pendingAtMyOffice &&
-          !pendingSentByMe &&
-          doc.lifecycleStatus === 'in_review'
-        )
-      ) {
-        return false;
-      }
-      if (queueTab === 'returned' && doc.lifecycleStatus !== 'returned_for_revision') return false;
+      if (tabOf(doc) !== queueTab) return false;
       if (chip === 'sla_risk' && !(['at_risk', 'overdue'] as SlaState[]).includes(doc.slaState)) {
         return false;
       }
@@ -213,7 +190,7 @@ export const InboxPage: React.FC = () => {
   );
 
   return (
-    <div className="dashboard-grid">
+    <div style={{ maxWidth: 820, margin: '0 auto', width: '100%' }}>
       <div className="dashboard-left">
         <div className="search-filter-row">
           <div className="search-box">
@@ -376,51 +353,12 @@ export const InboxPage: React.FC = () => {
           </div>
         ) : null}
 
-        {actor && slaRisks.totalRiskCount > 0 && chip !== 'sla_risk' ? (
-          <div
-            className="card-soft no-print"
-            style={{
-              background: 'var(--amber-soft)',
-              borderColor: 'var(--amber-border)',
-              padding: '10px 14px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 800, color: 'var(--amber-text)' }}>
-              <AlertTriangle size={15} />
-              <span>
-                {slaRisks.overdueCount > 0 ? `${slaRisks.overdueCount} overdue` : ''}
-                {slaRisks.overdueCount > 0 && slaRisks.atRiskCount > 0 ? ' · ' : ''}
-                {slaRisks.atRiskCount > 0 ? `${slaRisks.atRiskCount} due soon` : ''}
-              </span>
-            </div>
-            <button
-              type="button"
-              className="btn btn-amber"
-              style={{ minHeight: 30, padding: '4px 10px', fontSize: 11 }}
-              onClick={() => {
-                setQueueTab('all');
-                setChip('sla_risk');
-                setShowFilters(true);
-                setPage(1);
-              }}
-            >
-              Review SLA
-            </button>
-          </div>
-        ) : null}
-
         <div className="tab-scroll-row">
           {(
             [
-              { id: 'all', label: `All (${counts.all})` },
-              { id: 'incoming', label: `Incoming (${counts.incoming})` },
-              { id: 'in_progress', label: 'In progress' },
-              { id: 'returned', label: 'Returned' },
-              { id: 'tracked', label: `Tracked (${counts.tracked})` },
+              { id: 'incoming', label: `To receive (${counts.incoming})` },
+              { id: 'in_progress', label: `To do (${counts.inProgress})` },
+              { id: 'waiting', label: `Waiting on others (${counts.waiting})` },
             ] as const
           ).map((tab) => (
             <button
@@ -437,22 +375,23 @@ export const InboxPage: React.FC = () => {
           ))}
         </div>
 
-        <div className="section-header-row">
-          <h3 className="section-title">
-            {queueTab === 'tracked' ? 'Where your office docs are' : 'Needs your action'}
-          </h3>
-          <div className="no-print" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            {queueTab !== 'tracked' && filteredDocs.length > 0 ? (
-              <button
-                type="button"
-                className={`btn ${selectMode ? 'btn-primary' : 'btn-soft'}`}
-                style={{ minHeight: 34, padding: '4px 12px', fontSize: 12 }}
-                onClick={() => {
-                  setSelectMode((v) => !v);
-                  setSelectedIds([]);
-                }}
-              >
-                {selectMode ? 'Done' : 'Select'}
+        <div className="no-print" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          {selectMode ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setSelectMode(false);
+                setSelectedIds([]);
+              }}
+            >
+              Done
+            </button>
+          ) : null}
+          <MoreMenu>
+            {!selectMode && queueTab !== 'tracked' && filteredDocs.length > 0 ? (
+              <button type="button" className="btn btn-soft" onClick={() => setSelectMode(true)}>
+                Select
               </button>
             ) : null}
             {(queueTab === 'tracked' ? filteredTracked.length > 0 : filteredDocs.length > 0) ? (
@@ -460,7 +399,6 @@ export const InboxPage: React.FC = () => {
                 <button
                   type="button"
                   className="btn btn-soft"
-                  style={{ minHeight: 34, padding: '4px 12px', fontSize: 12 }}
                   onClick={() => {
                     const datePart = new Date().toISOString().slice(0, 10);
                     if (queueTab === 'tracked') {
@@ -472,25 +410,25 @@ export const InboxPage: React.FC = () => {
                 >
                   <Download size={13} /> Export CSV
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-soft"
-                  style={{ minHeight: 34, padding: '4px 12px', fontSize: 12 }}
-                  onClick={() => window.print?.()}
-                >
+                <button type="button" className="btn btn-soft" onClick={() => window.print?.()}>
                   <Printer size={13} /> Print Log
                 </button>
               </>
             ) : null}
-            <button
-              type="button"
-              className="btn btn-soft"
-              style={{ minHeight: 34, padding: '4px 12px', fontSize: 12 }}
-              onClick={() => setQueueTab('all')}
-            >
-              See all
+            <button type="button" className="btn btn-soft" onClick={() => setQueueTab('tracked')}>
+              <MapPin size={13} /> Where our documents are ({counts.tracked})
             </button>
-          </div>
+            {actor ? (
+              <button
+                type="button"
+                className="btn btn-soft"
+                data-testid="web-open-usb-batch-btn"
+                onClick={openBatchUsbReceive}
+              >
+                <Keyboard size={13} /> Batch Code Receive (Hard Copies)
+              </button>
+            ) : null}
+          </MoreMenu>
         </div>
 
         {selectMode && queueTab !== 'tracked' && filteredDocs.length > 0 ? (
@@ -679,34 +617,15 @@ export const InboxPage: React.FC = () => {
                       onClick={(e) => e.stopPropagation()}
                     >
                       {inMyCustody ? (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-amber doc-actions-primary"
-                            style={{ minHeight: 38 }}
-                            onClick={() => setForwardTargets([doc])}
-                          >
-                            Forward
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-outline"
-                            style={{ minHeight: 38 }}
-                            onClick={() => openDocument(doc.id)}
-                          >
-                            Open
-                          </button>
-                        </>
-                      ) : (
                         <button
                           type="button"
-                          className="btn btn-outline"
+                          className="btn btn-amber doc-actions-primary"
                           style={{ minHeight: 38 }}
-                          onClick={() => openDocument(doc.id)}
+                          onClick={() => setForwardTargets([doc])}
                         >
-                          Track Status
+                          Forward
                         </button>
-                      )}
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
@@ -724,99 +643,6 @@ export const InboxPage: React.FC = () => {
           testId="web-inbox-pagination"
         />
       </div>
-
-      <aside className="dashboard-right">
-        <div className="card no-print" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div className="section-header-row">
-            <h4 className="section-title" style={{ fontSize: 14 }}>
-              Queue
-            </h4>
-            <span className="field-hint">{actor ? actor.office.code : ''}</span>
-          </div>
-          <div className="workload-grid">
-            <button
-              type="button"
-              className="workload-tile"
-              onClick={() => {
-                setQueueTab('incoming');
-                setChip('all');
-                setPage(1);
-              }}
-            >
-              <span className="workload-value">{counts.incoming}</span>
-              <span className="workload-label">Incoming</span>
-            </button>
-            <button
-              type="button"
-              className="workload-tile"
-              onClick={() => {
-                setQueueTab('in_progress');
-                setChip('all');
-                setPage(1);
-              }}
-            >
-              <span className="workload-value">{counts.inProgress}</span>
-              <span className="workload-label">In Progress</span>
-            </button>
-            <button
-              type="button"
-              className="workload-tile"
-              onClick={() => {
-                setQueueTab('returned');
-                setChip('all');
-                setPage(1);
-              }}
-            >
-              <span className="workload-value">{counts.returned}</span>
-              <span className="workload-label">Returned</span>
-            </button>
-            <button
-              type="button"
-              className="workload-tile"
-              onClick={() => {
-                setQueueTab('tracked');
-                setChip('all');
-                setPage(1);
-              }}
-            >
-              <span className="workload-value">{counts.tracked}</span>
-              <span className="workload-label">Tracked</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="card mobile-companion-card no-print" data-testid="web-mobile-companion-card">
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn btn-amber"
-              style={{ flex: 1, minHeight: 36, fontSize: 12.5 }}
-              onClick={() => navigate('send')}
-            >
-              <Send size={13} /> Send
-            </button>
-            <button
-              type="button"
-              className="btn btn-outline"
-              style={{ flex: 1, minHeight: 36, fontSize: 12.5 }}
-              onClick={() => navigate('track')}
-            >
-              <MapPin size={13} /> Track Docs
-            </button>
-          </div>
-          {actor ? (
-            <button
-              type="button"
-              className="btn btn-soft"
-              data-testid="web-open-usb-batch-btn"
-              style={{ width: '100%', minHeight: 34, fontSize: 12 }}
-              onClick={openBatchUsbReceive}
-            >
-              <Keyboard size={13} /> Batch Code Receive (Hard Copies)
-            </button>
-          ) : null}
-        </div>
-      </aside>
 
       <TextReasonModal
         open={Boolean(declineTarget)}

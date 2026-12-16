@@ -552,7 +552,7 @@ export const SendPage: React.FC = () => {
           <h3 className="section-title" style={{ fontSize: 16 }}>New Document</h3>
 
           <button type="button" className="btn btn-outline" onClick={() => void handleOpenPhonePair()}>
-            <Smartphone size={15} /> Pair Mobile Camera
+            <Smartphone size={15} /> Use phone camera
           </button>
         </div>
 
@@ -902,7 +902,8 @@ export const SendPage: React.FC = () => {
           </div>
         )}
 
-        <div className="field-group">
+        <details className="field-group fold">
+          <summary className="field-label">Routing templates (optional)</summary>
           <div className="field-label-row">
             <span className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
               <GitBranch size={13} color="var(--navy)" /> Routing Templates
@@ -985,7 +986,7 @@ export const SendPage: React.FC = () => {
               </button>
             </div>
           ) : null}
-        </div>
+        </details>
 
         <div className="field-group" ref={recipientPickerRef} style={{ position: 'relative' }}>
           <div className="field-label-row">
@@ -1510,47 +1511,6 @@ export const SendPage: React.FC = () => {
           </div>
         ) : null}
 
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <h4 className="section-title" style={{ fontSize: 14 }}>
-            Summary
-          </h4>
-          <div>
-            <div className="summary-spec-row">
-              <span style={{ color: 'var(--text-muted)' }}>From</span>
-              <strong style={{ color: 'var(--text-primary)' }}>{actor ? actor.office.code : '—'}</strong>
-            </div>
-            <div className="summary-spec-row">
-              <span style={{ color: 'var(--text-muted)' }}>Format</span>
-              <strong style={{ color: 'var(--text-primary)' }}>
-                {copyMode === 'soft_copy' ? 'Soft Copy' : 'Hard Copy'}
-              </strong>
-            </div>
-            <div className="summary-spec-row">
-              <span style={{ color: 'var(--text-muted)' }}>Category</span>
-              <strong style={{ color: 'var(--text-primary)' }}>{selectedCategoryName}</strong>
-            </div>
-            <div className="summary-spec-row">
-              <span style={{ color: 'var(--text-muted)' }}>Access</span>
-              <strong style={{ color: 'var(--text-primary)' }}>{TIER_LABEL[tier]}</strong>
-            </div>
-            <div className="summary-spec-row">
-              <span style={{ color: 'var(--text-muted)' }}>To</span>
-              <strong style={{ color: 'var(--text-primary)' }}>
-                {selectedRecipient
-                  ? `${selectedRecipient.office.code} · ${selectedRecipient.fullName}`
-                  : 'Keep in office'}
-              </strong>
-            </div>
-            {copyMode === 'soft_copy' ? (
-              <div className="summary-spec-row">
-                <span style={{ color: 'var(--text-muted)' }}>Files</span>
-                <strong className="tabular" style={{ color: 'var(--text-primary)' }}>
-                  {pickedFiles.length === 0 ? 'None' : String(pickedFiles.length)}
-                </strong>
-              </div>
-            ) : null}
-          </div>
-        </div>
       </aside>
 
       {qrModalDoc ? (

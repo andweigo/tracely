@@ -4,7 +4,6 @@ import {
   Bell,
   CheckCircle2,
   FileOutput,
-  FileText,
   FolderKanban,
   Inbox,
   LayoutDashboard,
@@ -16,8 +15,6 @@ import {
   Search,
   Send,
   Settings,
-  UserCheck,
-  UserCog,
   X,
 } from 'lucide-react';
 import { WebRoute } from '../domain/types';
@@ -33,16 +30,16 @@ interface NavEntry {
 }
 
 const ROUTE_TITLES: Record<WebRoute, { title: string; sub: string }> = {
-  dashboard: { title: 'Dashboard', sub: 'Recent tracking and folders' },
+  dashboard: { title: 'Home', sub: 'Recent tracking and folders' },
   inbox: { title: 'Inbox', sub: 'Incoming and active documents' },
   send: { title: 'Send Document', sub: 'Upload a soft copy or register a hard copy' },
-  sent: { title: 'Sent Files', sub: 'Documents sent by your office' },
+  sent: { title: 'Sent', sub: 'Documents sent by your office' },
   completed: { title: 'Completed', sub: 'Approved and archived records' },
-  document: { title: 'Document Detail', sub: 'Timeline and file details' },
-  track: { title: 'Track Documents', sub: 'Check document status and location' },
-  analytics: { title: 'Analytics', sub: 'Office turnaround and volume' },
+  document: { title: 'Document', sub: 'Timeline and file details' },
+  track: { title: 'Track', sub: 'Check document status and location' },
+  analytics: { title: 'Reports', sub: 'Office turnaround and volume' },
   categories: { title: 'Categories', sub: 'Browse documents by category' },
-  alerts: { title: 'Alerts', sub: 'Document updates and notifications' },
+  alerts: { title: 'Notifications', sub: 'Document updates and notifications' },
   profile: { title: 'Profile', sub: 'Identity and account security' },
   user_profile: { title: 'User Profile', sub: 'Personal details and preferences' },
   settings: { title: 'Settings', sub: 'Folders, permissions, and app info' },
@@ -82,36 +79,29 @@ export const WebShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   }, []);
 
   const navItems: NavEntry[] = [
-    {
-      id: 'dashboard',
-      label: 'Dashboard',
-      icon: <LayoutDashboard size={17} />,
-    },
+    { id: 'dashboard', label: 'Home', icon: <LayoutDashboard size={17} /> },
     {
       id: 'inbox',
       label: 'Inbox',
       badge: pendingReceiptCount > 0 ? pendingReceiptCount : undefined,
       icon: <Inbox size={17} />,
     },
-    { id: 'send', label: 'Send Document', icon: <Send size={17} /> },
     {
       id: 'sent',
-      label: 'Sent Files',
+      label: 'Sent',
       badge: pendingSentCount > 0 ? pendingSentCount : undefined,
       icon: <FileOutput size={17} />,
     },
     { id: 'completed', label: 'Completed', icon: <CheckCircle2 size={17} /> },
-    { id: 'document', label: 'Document Detail', icon: <FileText size={17} /> },
-    { id: 'track', label: 'Track Docs', icon: <MapPin size={17} /> },
-    { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={17} /> },
+    { id: 'track', label: 'Track', icon: <MapPin size={17} /> },
+    { id: 'analytics', label: 'Reports', icon: <BarChart3 size={17} /> },
     { id: 'categories', label: 'Categories', icon: <FolderKanban size={17} /> },
     {
       id: 'alerts',
-      label: 'Alerts & Sync',
+      label: 'Notifications',
       badge: unreadNotificationCount > 0 ? unreadNotificationCount : undefined,
       icon: <Bell size={17} />,
     },
-    { id: 'profile', label: 'Profile', icon: <UserCheck size={17} /> },
   ];
 
   const meta = ROUTE_TITLES[route];
@@ -144,7 +134,14 @@ export const WebShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
 
         <nav className="sidebar-nav" aria-label="Main navigation">
-          <span className="sidebar-section-label">WORKSPACE</span>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%', marginBottom: 8 }}
+            onClick={() => handleNav('send')}
+          >
+            <Send size={15} /> Send Document
+          </button>
           {navItems.map((item) => {
             const active = route === item.id;
             return (
@@ -167,19 +164,6 @@ export const WebShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             );
           })}
 
-          <span className="sidebar-section-label" style={{ marginTop: 10 }}>
-            ACCOUNT
-          </span>
-          <button
-            type="button"
-            className={`nav-item ${route === 'user_profile' ? 'nav-item-active' : ''}`}
-            onClick={() => handleNav('user_profile')}
-          >
-            <span className="nav-item-left">
-              <UserCog size={17} />
-              <span>User Profile</span>
-            </span>
-          </button>
           <button
             type="button"
             data-testid="web-sidebar-settings-btn"
@@ -268,12 +252,13 @@ export const WebShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
             <button
               type="button"
-              className="btn btn-outline"
+              className="topbar-alert-btn"
+              aria-label="Sync"
+              title={isRefreshing ? 'Syncing...' : 'Sync'}
               disabled={isRefreshing}
               onClick={() => void refreshWorkspace()}
             >
-              <RefreshCw size={14} />
-              <span>{isRefreshing ? 'Syncing...' : 'Sync'}</span>
+              <RefreshCw size={16} />
             </button>
 
             {actor ? (
@@ -315,7 +300,7 @@ export const WebShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           onClick={() => handleNav('dashboard')}
         >
           <LayoutDashboard size={19} />
-          <span>Dashboard</span>
+          <span>Home</span>
         </button>
         <button
           type="button"

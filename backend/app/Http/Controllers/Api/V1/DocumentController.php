@@ -277,14 +277,12 @@ class DocumentController extends Controller
             'proof_photo' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
             'verification_code' => ['nullable', 'string', 'max:180'],
             'qr_token' => ['nullable', 'string', 'max:180'],
-            'password' => ['nullable', 'string', 'min:1', 'max:128'],
         ]);
 
         /** @var User $actor */
         $actor = $request->user();
         $doc = Document::query()->findOrFail($id);
         $verificationCode = $request->input('verification_code') ?? $request->input('qr_token');
-        $password = $request->input('password');
 
         $updated = $this->workflow->acknowledge(
             $actor,
@@ -294,7 +292,6 @@ class DocumentController extends Controller
             filter_var($request->input('exif_stripped', true), FILTER_VALIDATE_BOOLEAN),
             $actor->currentAccessToken()?->name ?? 'Tracely Client',
             is_string($verificationCode) ? $verificationCode : null,
-            is_string($password) ? $password : null,
         );
 
         return response()->json(['data' => DtoSerializer::document($updated, $actor, $this->policy)]);

@@ -307,7 +307,6 @@ class DocumentWorkflowService
         bool $exifStripped,
         string $deviceLabel,
         ?string $verificationCode = null,
-        ?string $password = null,
         ?string $trustedMethodNote = null,
     ): Document {
         $doc->loadMissing(['transactions', 'participants', 'originOffice']);
@@ -328,28 +327,14 @@ class DocumentWorkflowService
             );
         }
 
-        $verificationMethod = 'verified via routing QR';
-        if ($trustedMethodNote !== null) {
-            $verificationMethod = $trustedMethodNote;
-        } elseif ($password !== null && trim($password) !== '') {
-            if ($doc->copy_format !== 'digital') {
-                throw new ApiDomainException(
-                    'PASSWORD_UNLOCK_NOT_ALLOWED',
-                    'Password unlock is only available for Soft Copy transfers. Scan the printed routing slip QR for physical folders.',
-                    422,
-                );
-            }
-            if (! Hash::check($password, (string) $actor->password)) {
-                throw new ApiDomainException(
-                    'INVALID_PASSWORD',
-                    'Incorrect account password. Please try again.',
-                    422,
-                );
-            }
-            $verificationMethod = 'verified via account password';
-        } else {
+        // Soft copies have no paper to scan, so the phone confirmation is the only proof of receipt.
+        if ($trustedMethodNote === null && $doc->copy_format === 'digital') {
+            throw $this->phoneConfirmationRequired();
+        }
+        if ($trustedMethodNote === null) {
             $this->assertValidQrVerificationCode($doc, $verificationCode);
         }
+        $verificationMethod = $trustedMethodNote ?? 'verified via routing QR';
 
         $proofStorageKey = null;
         $verifiedProofHash = null;
@@ -497,6 +482,11 @@ class DocumentWorkflowService
         string $deviceLabel = 'Tracely Mobile',
         ?string $expectedDocumentId = null,
     ): Document {
+        // shortcut: the client names its own token, so a custom script could pose as the phone; bind to a registered device if that matters.
+        if (str_contains(strtolower($deviceLabel), 'web')) {
+            throw $this->phoneConfirmationRequired();
+        }
+
         $clean = trim($rawCodeOrToken);
         foreach (['TRC-QR:UNLOCK:', 'SDO-QR:UNLOCK:'] as $prefix) {
             if (stripos($clean, $prefix) === 0) {
@@ -586,10 +576,7 @@ class DocumentWorkflowService
             ->findOrFail($challenge->document_id);
 
         $viaShortCode = strlen($normalizedShort) === 6 && strtoupper($challenge->short_code) === $normalizedShort && $challenge->token !== $clean;
-        $isWebClient = str_contains(strtolower($deviceLabel), 'web');
-        $methodNote = $viaShortCode
-            ? ($isWebClient ? 'verified via Web unlock code' : 'verified via Mobile ↔ Web unlock code')
-            : 'verified via Mobile ↔ Web QR sync';
+        $methodNote = $viaShortCode ? 'confirmed by phone, typed code' : 'confirmed by phone, QR scan';
 
         $challenge->update([
             'consumed_at' => now(),
@@ -603,7 +590,6 @@ class DocumentWorkflowService
             null,
             true,
             $deviceLabel,
-            null,
             null,
             $methodNote,
         );
@@ -918,6 +904,21 @@ class DocumentWorkflowService
                 $latest->update([
                     'receipt_status' => 'returned_for_revision',
                     'remarks' => $cleanRemarks,
+                ]);
+            } else {
+                // Already received: add its own history row so the return and its reason show in the timeline.
+                RoutingTransaction::query()->create([
+                    'id' => 'tx-'.Str::uuid()->toString(),
+                    'document_id' => $doc->id,
+                    'from_user_id' => $actor->id,
+                    'from_office_id' => $actor->office_id,
+                    'to_user_id' => $doc->origin_user_id,
+                    'to_office_id' => $doc->origin_office_id,
+                    'routing_scope' => $actor->office_id === $doc->origin_office_id ? 'internal_office' : 'inter_office',
+                    'receipt_status' => 'returned_for_revision',
+                    'remarks' => $cleanRemarks,
+                    'is_internal_only' => false,
+                    'sent_at' => $now,
                 ]);
             }
 
@@ -1447,9 +1448,9 @@ class DocumentWorkflowService
                 $recipient->office_id,
                 $doc->id,
                 "Sealed QR Incoming · From {$actor->office->code}",
-                "{$actor->office->code} ({$actor->full_name}) sent a sealed document transfer. Tap to open the QR Scanner and scan the sender's routing QR code to unlock and access it.",
+                "{$actor->office->code} ({$actor->full_name}) sent a sealed document. ".($doc->copy_format === 'digital' ? 'Open it on your computer and confirm with your phone.' : "Scan the paper's routing QR to receive it."),
                 'New sealed QR transfer waiting to be scanned in Tracely.',
-                "Sealed transfer from {$actor->office->code} · Scan sender's routing QR to unlock",
+                "Sealed transfer from {$actor->office->code} · ".($doc->copy_format === 'digital' ? 'Confirm with your phone' : 'Scan the routing QR'),
                 $now,
             );
 
@@ -1461,6 +1462,15 @@ class DocumentWorkflowService
             );
 
             return $tx;
+    }
+
+    private function phoneConfirmationRequired(): ApiDomainException
+    {
+        return new ApiDomainException(
+            'PHONE_CONFIRMATION_REQUIRED',
+            'To receive a Soft Copy, scan its unlock QR with Tracely Mobile, or type the 6-character code on your phone.',
+            422,
+        );
     }
 
     private function assertValidQrVerificationCode(Document $doc, ?string $rawCode): void

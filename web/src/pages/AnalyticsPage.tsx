@@ -1,3 +1,4 @@
+import { MoreMenu } from '../components/MoreMenu';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -69,6 +70,7 @@ export const AnalyticsPage: React.FC = () => {
           <button type="button" className="btn btn-outline" onClick={() => void load()} disabled={loading}>
             <RefreshCw size={14} /> Refresh
           </button>
+          <MoreMenu>
           <button
             type="button"
             className="btn btn-outline"
@@ -86,6 +88,7 @@ export const AnalyticsPage: React.FC = () => {
           >
             <Printer size={14} /> Print Report
           </button>
+          </MoreMenu>
         </div>
       </div>
 

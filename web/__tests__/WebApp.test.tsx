@@ -349,21 +349,20 @@ describe('DocsTracker Web App', () => {
         'doc-142',
         undefined,
         undefined,
-        'tok-142',
-        undefined,
+        'tok-142'
       );
     });
     expect(window.location.hash).toBe('#/document/doc-142');
 
     // Navigating to Track Docs updates hash and restores cleanly across reload
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    fireEvent.click(within(nav).getByRole('button', { name: /Track Docs/i }));
+    fireEvent.click(within(nav).getByRole('button', { name: /^Track$/i }));
     expect(window.location.hash).toBe('#/track');
 
     firstRender.unmount();
 
     render(<App gateway={gateway} initialActor={actor} firstVisitSkeletonMs={0} />);
-    expect(screen.getByText('Track Documents')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Track' })).toBeTruthy();
   });
 
   it('supports SLA banner, Inbox filters/bulk confirm, CSV export, and Session Lock on Confidential 60s view', async () => {
@@ -491,7 +490,6 @@ describe('DocsTracker Web App', () => {
     expect(screen.queryByText('SDO-OM-2026-000142')).toBeNull();
     expect(screen.queryByText('DRRM Funding Request')).toBeNull();
     expect(screen.getByText('Sealed Incoming Document')).toBeTruthy();
-    expect(screen.getByText('1 due soon')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Export CSV/i })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /Filters/i }));
@@ -507,6 +505,7 @@ describe('DocsTracker Web App', () => {
 
     // Exit Select mode and open Restricted document -> Session lock gates 60s signed Open File link
     fireEvent.click(screen.getByRole('button', { name: /^Done$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^To do \(/ }));
     fireEvent.click(screen.getByText('SDO-OM-2026-000115'));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /^View$/i })).toBeTruthy();
@@ -535,7 +534,7 @@ describe('DocsTracker Web App', () => {
 
     render(<App gateway={gateway} requireAuth={false} />);
     fireEvent.click(screen.getAllByRole('button', { name: /Send Document/i })[0]);
-    fireEvent.click(screen.getByRole('button', { name: /Pair Mobile Camera/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Use phone camera/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Check Sync/i })).toBeTruthy();
@@ -721,13 +720,12 @@ describe('DocsTracker Web App', () => {
     for (const label of [
       'Inbox',
       'Send Document',
-      'Sent Files',
+      'Sent',
       'Completed',
-      'Document Detail',
-      'Track Docs',
+      'Track',
       'Categories',
-      'Alerts & Sync',
-      'Profile',
+      'Notifications',
+      'Settings',
     ]) {
       expect(sidebarNav.textContent).toContain(label);
     }
@@ -799,10 +797,10 @@ describe('DocsTracker Web App', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('web-boot-skeleton')).toBeNull();
     });
-    expect(screen.getByText('Needs your action')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^To do \(/ })).toBeTruthy();
 
     // Switching screens must never show the boot skeleton again
-    fireEvent.click(screen.getAllByRole('button', { name: /^Track Docs$/i })[0]);
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('button', { name: /^Track$/i }));
     expect(screen.queryByTestId('web-boot-skeleton')).toBeNull();
     fireEvent.click(screen.getAllByRole('button', { name: /^Categories$/i })[0]);
     expect(screen.queryByTestId('web-boot-skeleton')).toBeNull();
@@ -840,7 +838,7 @@ describe('DocsTracker Web App', () => {
         vi.advanceTimersByTime(260);
       });
       expect(screen.queryByTestId('web-boot-skeleton')).toBeNull();
-      expect(screen.getByText('Needs your action')).toBeTruthy();
+      expect(screen.getByRole('button', { name: /^To do \(/ })).toBeTruthy();
       expect(screen.queryByRole('button', { name: /Track Code/i })).toBeNull();
 
       // Switch to Track via mobile quick nav button — first visit shows track skeleton once
@@ -856,21 +854,19 @@ describe('DocsTracker Web App', () => {
         vi.advanceTimersByTime(260);
       });
       expect(screen.queryByTestId('web-skeleton-track')).toBeNull();
-      expect(screen.getByRole('button', { name: /Lookup Code/i })).toBeTruthy();
+      expect(screen.getByRole('button', { name: /^Search$/i })).toBeTruthy();
 
       // Check remaining workspace screens display their skeleton once on first open
       const screenChecks: Array<{ btnPattern: RegExp; testId: string }> = [
         { btnPattern: /^Send Document$/i, testId: 'web-skeleton-send' },
-        { btnPattern: /^Document Detail$/i, testId: 'web-skeleton-document' },
         { btnPattern: /^Categories$/i, testId: 'web-skeleton-categories' },
-        { btnPattern: /^Alerts & Sync/i, testId: 'web-skeleton-alerts' },
-        { btnPattern: /^Profile$/i, testId: 'web-skeleton-profile' },
+        { btnPattern: /^Notifications/i, testId: 'web-skeleton-alerts' },
       ];
 
       for (const check of screenChecks) {
         const nav = screen.getByRole('navigation', { name: 'Main navigation' });
         const navBtn = Array.from(nav.querySelectorAll('button')).find((b) =>
-          check.btnPattern.test(b.textContent ?? ''),
+          check.btnPattern.test((b.textContent ?? '').trim()),
         )!;
         fireEvent.click(navBtn);
         expect(screen.getByTestId(check.testId)).toBeTruthy();
@@ -883,7 +879,7 @@ describe('DocsTracker Web App', () => {
       // Revisiting already-opened screens must never show any skeleton again
       fireEvent.click(screen.getAllByRole('button', { name: /^Inbox/i })[0]);
       expect(screen.queryByTestId('web-boot-skeleton')).toBeNull();
-      fireEvent.click(screen.getAllByRole('button', { name: /^Track Docs$/i })[0]);
+      fireEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('button', { name: /^Track$/i }));
       expect(screen.queryByTestId('web-skeleton-track')).toBeNull();
       fireEvent.click(screen.getAllByRole('button', { name: /^Categories$/i })[0]);
       expect(screen.queryByTestId('web-skeleton-categories')).toBeNull();
@@ -899,7 +895,7 @@ describe('DocsTracker Web App', () => {
     expect(screen.getByText('Tracely')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Sign In to Tracely/i })).toBeTruthy();
     expect(screen.queryByText('Dashboard & Inbox')).toBeNull();
-    expect(screen.queryByText('Needs your action')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^To do \(/ })).toBeNull();
   });
 
   it('shows notification title, content, unread badges across UI + browser tab/device APIs, and marks single read', async () => {
@@ -1332,7 +1328,7 @@ describe('DocsTracker Web App', () => {
     expect(screen.queryByRole('button', { name: /Confirm Receipt/i })).toBeNull();
 
     // Navigate to Sent Files page and verify sorting + pagination
-    fireEvent.click(screen.getByRole('button', { name: /Sent Files/i }));
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('button', { name: /^Sent\s*\d*$/i }));
     await waitFor(() => {
       expect(screen.getByTestId('web-sent-list')).toBeTruthy();
     });
@@ -1541,7 +1537,7 @@ describe('DocsTracker Web App', () => {
       expect(dispatchedNotifications).toHaveLength(1);
 
       // Sent Files: fixed 15 per page (no per-page selector) and keeps pagination bar visible even with 0 items
-      fireEvent.click(screen.getByRole('button', { name: /Sent Files/i }));
+      fireEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('button', { name: /^Sent\s*\d*$/i }));
       await waitFor(() => {
         expect(screen.getByTestId('web-sent-pagination')).toBeTruthy();
       });
@@ -1566,7 +1562,8 @@ describe('DocsTracker Web App', () => {
       });
 
       // Profile -> ICT Admin sees Pending Account Approvals and approves Clarissa Mendoza
-      fireEvent.click(screen.getByRole('button', { name: /^Profile$/i }));
+      fireEvent.click(screen.getByTestId('web-sidebar-settings-btn'));
+      fireEvent.click(await screen.findByRole('button', { name: /Security & Availability/i }));
       const approvalCard = await screen.findByTestId('web-admin-approvals');
       expect(approvalCard.textContent).toContain('Clarissa Mendoza');
       fireEvent.click(screen.getByRole('button', { name: /^Approve$/i }));
@@ -1739,7 +1736,7 @@ describe('DocsTracker Web App', () => {
     });
 
     // Open Sent Files -> open Official A4 Transmittal Sheet
-    fireEvent.click(screen.getByRole('button', { name: /Sent Files/i }));
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('button', { name: /^Sent\s*\d*$/i }));
     fireEvent.click(await screen.findByRole('button', { name: /Transmittal Sheet/i }));
     expect(await screen.findByTestId('web-batch-transmittal-sheet')).toBeTruthy();
     expect(screen.getByTestId('web-batch-transmittal-sheet').textContent).toContain(
@@ -1777,7 +1774,8 @@ describe('DocsTracker Web App', () => {
     });
 
     // Profile -> ICT/HR Admin Console: Deactivate staff & Add new SDO office
-    fireEvent.click(screen.getByRole('button', { name: /^Profile$/i }));
+    fireEvent.click(screen.getByTestId('web-sidebar-settings-btn'));
+    fireEvent.click(await screen.findByRole('button', { name: /Security & Availability/i }));
     fireEvent.click(await screen.findByRole('tab', { name: /Personnel/i }));
     fireEvent.click(await screen.findByRole('button', { name: /^Deactivate$/i }));
     await waitFor(() => {
@@ -1856,7 +1854,8 @@ describe('DocsTracker Web App', () => {
     render(<App gateway={gw} initialActor={actor} firstVisitSkeletonMs={0} />);
 
     // Open current Desk & Office Profile first -> verify button to jump to separated User Profile
-    fireEvent.click(screen.getByRole('button', { name: /^Profile$/i }));
+    fireEvent.click(screen.getByTestId('web-sidebar-settings-btn'));
+    fireEvent.click(await screen.findByRole('button', { name: /Security & Availability/i }));
     const editProfileBtn = await screen.findByRole('button', {
       name: /Edit User Profile & Settings/i,
     });
@@ -2043,7 +2042,7 @@ describe('DocsTracker Web App', () => {
     const mainNav = screen.getByRole('navigation', { name: /Main navigation/i });
 
     // 2. Track page renders connected-dot progress rail + expandable vertical timeline and paginates 12 tracked documents
-    fireEvent.click(within(mainNav).getByRole('button', { name: /Track Docs/i }));
+    fireEvent.click(within(mainNav).getByRole('button', { name: /^Track$/i }));
     const trackPager = await screen.findByTestId('web-track-pagination');
     expect(trackPager.textContent).toContain('Showing 1–10 of 12 tracked documents · Page 1 of 2');
     expect(screen.getByTestId('tracking-rail-doc-pg-1')).toBeTruthy();
@@ -2055,7 +2054,7 @@ describe('DocsTracker Web App', () => {
     expect(trackPager.textContent).toContain('Showing 11–12 of 12 tracked documents · Page 2 of 2');
 
     // 3. Alerts / Notifications page paginates 15 notifications -> 12 on Page 1, 3 on Page 2
-    fireEvent.click(within(mainNav).getByRole('button', { name: /Alerts/i }));
+    fireEvent.click(within(mainNav).getByRole('button', { name: /Notifications/i }));
     const notifPager = await screen.findByTestId('web-notifications-pagination');
     expect(notifPager.textContent).toContain('Showing 1–12 of 15 notifications · Page 1 of 2');
     fireEvent.click(within(notifPager).getByRole('button', { name: /Next/i }));
@@ -2299,8 +2298,7 @@ describe('DocsTracker Web App', () => {
         'doc-locked-hard',
         undefined,
         undefined,
-        '8a3b7c12d9e04f3a91e2b88c7d041779',
-        undefined,
+        '8a3b7c12d9e04f3a91e2b88c7d041779'
       );
     });
     await waitFor(() => {
@@ -2328,27 +2326,9 @@ describe('DocsTracker Web App', () => {
     expect(await screen.findByTestId('web-unlock-short-code')).toBeTruthy();
     expect(screen.getByTestId('web-unlock-short-code').textContent).toContain('K7P-492');
 
-    // Expand password fallback inside modal and confirm receipt with account password
-    fireEvent.click(screen.getByTestId('web-unlock-password-toggle'));
-    const pwInput = await screen.findByLabelText(/Account Password/i);
-    fireEvent.change(pwInput, { target: { value: 'Tracely#2026' } });
-    fireEvent.click(screen.getByTestId('web-unlock-password-submit'));
-
-    await waitFor(() => {
-      expect(acknowledgeReceipt).toHaveBeenCalledWith(
-        'doc-locked-1',
-        undefined,
-        undefined,
-        undefined,
-        'Tracely#2026',
-      );
-    });
-    await waitFor(() => {
-      expect(screen.queryByTestId('web-soft-copy-unlock-modal')).toBeNull();
-      expect(screen.queryByTestId('web-qr-lock-gate')).toBeNull();
-      expect(screen.getByText('Locked Q4 Disbursement Voucher')).toBeTruthy();
-      expect(screen.getByRole('button', { name: /^View$/i })).toBeTruthy();
-    });
+    // The web cannot confirm a soft copy on its own: no code entry, no password
+    expect(screen.queryByTestId('web-unlock-password-toggle')).toBeNull();
+    expect(screen.queryByTestId('web-unlock-code-input')).toBeNull();
 
     // Verify unlock challenge QR & 6-char short code parser support
     expect(parseOpaqueQrToken('TRC-QR:UNLOCK:abcdef123456')).toEqual({
@@ -2551,7 +2531,7 @@ describe('DocsTracker Web App', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Sync$/i }));
 
     // Go to Sent Files and test Undo cancellation on SentPage FuseButton
-    fireEvent.click(screen.getByRole('button', { name: /Sent Files/i }));
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('button', { name: /^Sent\s*\d*$/i }));
     const sentFuse = await screen.findByTestId('sent-recall-fuse-doc-fuse-1');
 
     try {
@@ -2708,6 +2688,7 @@ describe('DocsTracker Web App', () => {
     await waitFor(() => {
       expect(forwardDocument).toHaveBeenCalledWith('doc-active-1', 'usr-sgod-2', '');
     });
+    fireEvent.click(await screen.findByRole('button', { name: /^Waiting on others \(/ }));
     expect(await screen.findByTestId('inbox-forwarded-badge-doc-active-1')).toBeTruthy();
 
     // 3. Completed sidebar link displays approvedDoc and allows Release / Send Back on detail view
@@ -2962,14 +2943,14 @@ describe('DocsTracker Web App', () => {
     expect(screen.getByTestId('web-routing-templates-strip')).toBeTruthy();
 
     // SLA Analytics page loads office turnaround metrics & CSV export
-    fireEvent.click(within(mainNav).getByRole('button', { name: /^Analytics$/i }));
+    fireEvent.click(within(mainNav).getByRole('button', { name: /^Reports$/i }));
     expect(await screen.findByTestId('web-analytics-page')).toBeTruthy();
     expect(await screen.findByTestId('analytics-total-docs')).toBeTruthy();
     expect(screen.getByTestId('analytics-office-table')).toBeTruthy();
     expect(screen.getByTestId('web-analytics-export-csv')).toBeTruthy();
 
     // Dedicated Dashboard screen renders vertical portrait ID Card + Minimal Custody Road (Title-based, Top 5) + Folders
-    fireEvent.click(within(mainNav).getByRole('button', { name: /^Dashboard$/i }));
+    fireEvent.click(within(mainNav).getByRole('button', { name: /^Home$/i }));
     expect(await screen.findByTestId('web-dashboard-page')).toBeTruthy();
     expect(screen.getByTestId('web-dashboard-wallet-card')).toBeTruthy();
     expect(
@@ -3546,7 +3527,7 @@ describe('DocsTracker Web App', () => {
       expect(createChallengeSpy).toHaveBeenCalledTimes(1);
 
       // Closing and reopening modal keeps EXACT same code without rotating
-      fireEvent.click(screen.getByRole('button', { name: /Close Scan QR or Enter Unlock Code/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Close Scan with your phone to receive/i }));
       expect(screen.queryByTestId('web-soft-copy-unlock-modal')).toBeNull();
 
       fireEvent.click(screen.getByTestId(`sealed-qr-trigger-${sealedDoc.id}`));
@@ -3554,22 +3535,7 @@ describe('DocsTracker Web App', () => {
       expect(screen.getByTestId('web-unlock-short-code').textContent).toContain('M8R-347');
       expect(createChallengeSpy).toHaveBeenCalledTimes(1);
 
-      // Clicking the QR graphic focuses the attached code input, and submitting unlocks directly on Web!
-      fireEvent.click(screen.getByTestId('web-unlock-qr-clickable'));
-      const webCodeInput = screen.getByTestId('web-unlock-code-input');
-      await waitFor(() => {
-        expect(document.activeElement).toBe(webCodeInput);
-      });
-      fireEvent.change(webCodeInput, { target: { value: 'm8r-347' } });
-      fireEvent.click(screen.getByTestId('web-unlock-code-submit'));
-
-      await waitFor(() => {
-        expect(consumeUnlockSpy).toHaveBeenCalledWith('m8r-347', sealedDoc.id);
-      });
-      await waitFor(() => {
-        expect(screen.queryByTestId('web-soft-copy-unlock-modal')).toBeNull();
-      });
-      expect(await screen.findByText('Q4 Facility Operations Memo')).toBeTruthy();
+      expect(screen.queryByTestId('web-unlock-code-input')).toBeNull();
     } finally {
       Object.defineProperty(window, 'Notification', {
         configurable: true,
