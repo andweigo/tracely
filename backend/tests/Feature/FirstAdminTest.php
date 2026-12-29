@@ -16,8 +16,8 @@ class FirstAdminTest extends TestCase
     {
         $this->app['env'] = 'production';
         config(['app.admin_email' => 'Boss@Example.ph']);
-        $this->artisan('tracely:ensure-admin')->assertSuccessful();
-        $this->artisan('tracely:ensure-admin')->assertSuccessful();
+        $this->artisan('tracely:setup')->assertSuccessful();
+        $this->artisan('tracely:setup')->assertSuccessful();
         $this->artisan('db:seed', ['--force' => true])->assertSuccessful();
 
         $admin = User::query()->sole();

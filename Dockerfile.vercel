@@ -86,6 +86,7 @@ RUN mkdir -p \
 # Apply PHP production config, ensure single Apache MPM (prefork for mod_php), and install entrypoint
 COPY docker/php-production.ini /usr/local/etc/php/conf.d/99-tracely.ini
 COPY docker/backend-entrypoint.sh /usr/local/bin/backend-entrypoint.sh
+COPY docker/wait-for-setup.php /usr/local/bin/wait-for-setup.php
 RUN rm -f /etc/apache2/mods-enabled/mpm_event.* /etc/apache2/mods-enabled/mpm_worker.* \
     && a2enmod mpm_prefork \
     && sed -i 's/\r$//' /usr/local/bin/backend-entrypoint.sh \

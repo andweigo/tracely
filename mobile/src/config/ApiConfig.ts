@@ -5,7 +5,7 @@ import { DomainRuleError } from '../domain/base/DomainRuleError';
 const STORAGE_KEY_API_URL = '@sdo_doctrack/api_base_url';
 /** Keep in step with versionName in android/app/build.gradle (a test checks it). */
 export const MOBILE_APP_VERSION = '1.0.13';
-/** The API project's address on Vercel. */
+/** The API project's address on Vercel, from its Domains list. */
 export const PRODUCTION_API_BASE_URL = 'https://tracely-api.vercel.app/api/v1';
 export const LOCAL_DEV_API_BASE_URL = 'http://127.0.0.1:8000/api/v1';
 

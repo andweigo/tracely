@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\StalledDocumentAlertService;
 use Database\Seeders\DirectorySeeder;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Str;
 
@@ -102,6 +103,17 @@ Artisan::command('tracely:ensure-admin', function (): int {
 
     return self::SUCCESS;
 })->purpose('Create the first System Admin from ADMIN_EMAIL when there is none');
+
+Artisan::command('tracely:setup', function (): int {
+    // Several servers can start together: one does the work, the others wait here and find nothing left to do.
+    if (DB::getDriverName() === 'mysql' && ! DB::scalar("SELECT GET_LOCK('tracely-setup', 240)")) {
+        $this->error('Another server is still preparing the database.');
+
+        return self::FAILURE;
+    }
+
+    return $this->call('migrate', ['--force' => true]) ?: $this->call('tracely:ensure-admin');
+})->purpose('Update the tables and create the first admin when a server starts');
 
 Schedule::command('tracely:alert-stalled-documents')->hourly();
 Schedule::command('tracely:prune-ephemeral')->daily();
