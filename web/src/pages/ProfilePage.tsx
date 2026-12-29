@@ -117,6 +117,8 @@ export const ProfilePage: React.FC = () => {
   const [editingOfficeId, setEditingOfficeId] = useState<string | null>(null);
   const [editingOfficeName, setEditingOfficeName] = useState('');
 
+  const isSystemAdmin = actor?.role === 'ict_admin';
+
   useEffect(() => {
     if (actor && canApproveAccounts) {
       loadPendingUsers().catch(() => {});
@@ -434,7 +436,7 @@ export const ProfilePage: React.FC = () => {
                               className="select"
                               style={{ width: 'auto', minHeight: 32, padding: '4px 10px', fontSize: 12 }}
                               value={person.role ?? 'staff'}
-                              disabled={isBusy}
+                              disabled={isBusy || !isSystemAdmin}
                               onChange={(e) => void updateAdminUser(person.id, { role: e.target.value })}
                             >
                               {ADMIN_ROLE_OPTIONS.map((opt) => (
@@ -449,7 +451,7 @@ export const ProfilePage: React.FC = () => {
                               className="select"
                               style={{ width: 'auto', minHeight: 32, padding: '4px 10px', fontSize: 12 }}
                               value={person.office.id}
-                              disabled={isBusy}
+                              disabled={isBusy || !isSystemAdmin}
                               onChange={(e) => void updateAdminUser(person.id, { officeId: e.target.value })}
                             >
                               {offices.map((off) => (
@@ -459,7 +461,7 @@ export const ProfilePage: React.FC = () => {
                               ))}
                             </select>
 
-                            {!isSelf ? (
+                            {!isSelf && isSystemAdmin ? (
                               <button
                                 type="button"
                                 className={`btn ${isActive ? 'btn-danger-outline' : 'btn-primary'}`}
@@ -657,7 +659,7 @@ export const ProfilePage: React.FC = () => {
               : 'Live Workspace Sync Enabled'}
           </span>
           <span className={`pill ${fcmConfigured ? 'pill-emerald' : 'pill-sky'}`} style={{ fontSize: 10 }}>
-            {fcmConfigured ? 'FCM Push Live' : 'SSE & Push Ready'}
+            {fcmConfigured ? 'FCM Push Live' : 'Live Sync Ready'}
           </span>
         </div>
 

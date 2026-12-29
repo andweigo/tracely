@@ -31,7 +31,7 @@ return [
     'disks' => [
 
         'local' => [
-            'driver' => 'local',
+            'driver' => env('FILES_DRIVER', 'local'),
             'root' => storage_path('app/private'),
             'serve' => true,
             'throw' => false,

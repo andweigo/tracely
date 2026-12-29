@@ -14,7 +14,7 @@ interface QrTokenEntryModalProps {
 }
 
 /**
- * Shared modal sheet for manual QR token or Tracking Code entry across Inbox, Scanner,
+ * Shared modal sheet for manual QR token or Receive Code entry across Inbox, Scanner,
  * and locked Document Detail screens.
  */
 export const QrTokenEntryModal: React.FC<QrTokenEntryModalProps> = ({
@@ -47,7 +47,7 @@ export const QrTokenEntryModal: React.FC<QrTokenEntryModalProps> = ({
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Unable to verify this code. Check the tracking code or QR token and try again.',
+          : 'Unable to verify this code. Check the receive code or QR token and try again.',
       );
     }
   };
@@ -59,8 +59,8 @@ export const QrTokenEntryModal: React.FC<QrTokenEntryModalProps> = ({
       title="Enter QR Token / Code"
       subtitle={
         expectedTrackingCode
-          ? "Enter the 6-char Tracely Web code, Tracking Code, or QR token to verify and unlock access"
-          : 'Enter a 6-char Tracely Web code (e.g. K7P-492), Tracking Code (TRC-2026-000142), or QR token'
+          ? "Enter the 6-char Tracely Web code, Receive Code, or QR token to verify and unlock access"
+          : 'Enter a 6-char Tracely Web code (e.g. K7P-492), Receive Code (9F4A-8B12), or QR token'
       }
     >
       <View style={styles.inputRow}>
@@ -71,7 +71,7 @@ export const QrTokenEntryModal: React.FC<QrTokenEntryModalProps> = ({
             setTokenInput(text);
             if (errorMsg) setErrorMsg(null);
           }}
-          placeholder="K7P-492, TRC-2026-000142, or TRC-QR:DOC:..."
+          placeholder="K7P-492, 9F4A-8B12, or TRC-QR:DOC:..."
           placeholderTextColor={SDO_COLORS.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
@@ -93,7 +93,7 @@ export const QrTokenEntryModal: React.FC<QrTokenEntryModalProps> = ({
       <View style={styles.securityNote}>
         <Lock size={13} color={SDO_COLORS.navy} />
         <Text style={styles.securityNoteText}>
-          Accepts 6-char Tracely Web Unlock Code (K7P-492), Tracking Code (TRC-2026-000142), or
+          Accepts 6-char Tracely Web Unlock Code (K7P-492), Receive Code (9F4A-8B12), or
           full QR payload (TRC-QR:DOC:...). Server role custody rules still verify access.
         </Text>
       </View>

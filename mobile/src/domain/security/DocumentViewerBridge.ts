@@ -7,6 +7,7 @@ export interface RenderedPdfResult {
   readonly localPath: string;
   readonly pageUris: ReadonlyArray<string>;
 }
+import { receiveCodeFromToken } from './QrPayload';
 
 interface DocsTrackViewerNativeModule {
   renderPdfPages(signedUrl: string, fileName: string): Promise<RenderedPdfResult>;
@@ -98,6 +99,8 @@ function renderSingleSlipMarkup(
     )
     .join('');
 
+  const receiveCode = receiveCodeFromToken(input.qrPayload.replace('TRC-QR:DOC:', ''));
+
   return `<div class="slip">
     <div class="masthead">
       <div class="republic">Tracely &middot; Document Custody &amp; QR Tracking</div>
@@ -112,6 +115,8 @@ function renderSingleSlipMarkup(
         <div class="qr-box">${qrSvg}</div>
         <div class="code-label">Tracking Code</div>
         <div class="code-val">${escapeHtml(input.trackingCode)}</div>
+        ${receiveCode ? `<div class="code-label">Receive Code</div>
+        <div class="code-val">${receiveCode}</div>` : ''}
       </div>
       <div class="info-col">
         <div class="label">Document Title</div>

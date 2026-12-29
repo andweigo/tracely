@@ -8,6 +8,11 @@ use App\Http\Controllers\Api\V1\QrController;
 use App\Http\Controllers\Api\V1\RealtimeController;
 use App\Http\Controllers\Api\V1\RoutingTemplateController;
 use App\Http\Controllers\MobileReleaseController;
+use App\Http\Middleware\EnsureAccountReady;
+use App\Http\Middleware\OneChangePerDocument;
+use App\Models\SystemSetting;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
@@ -20,17 +25,29 @@ Route::prefix('v1')->group(function (): void {
         ]);
     });
 
+    // Runs the scheduled jobs on hosts without a background process, such as Vercel.
+    Route::get('/cron', function (Request $request) {
+        $secret = (string) config('app.cron_secret');
+        abort_unless($secret !== '' && hash_equals('Bearer '.$secret, (string) $request->header('Authorization')), 401);
+        Artisan::call('tracely:alert-stalled-documents');
+        Artisan::call('tracely:prune-ephemeral');
+
+        return response()->json(['ok' => true]);
+    });
+
     Route::get('/mobile-release/latest', [MobileReleaseController::class, 'latestRelease'])
         ->middleware('throttle:mobile-download-page');
 
     Route::get('/system/status', function () {
         return response()->json([
-            'data' => \App\Models\SystemSetting::allGovernanceSettings(),
+            'data' => SystemSetting::allGovernanceSettings(),
         ]);
     });
 
     Route::post('/auth/login', [AuthController::class, 'login'])
         ->middleware('throttle:auth-login');
+    Route::post('/auth/register/code', [AuthController::class, 'sendRegistrationCode'])
+        ->middleware('throttle:auth-password-reset');
     Route::post('/auth/register', [AuthController::class, 'register'])
         ->middleware('throttle:auth-register');
     Route::get('/auth/registration-status/{token}', [AuthController::class, 'registrationStatus'])
@@ -48,7 +65,7 @@ Route::prefix('v1')->group(function (): void {
     Route::get('/documents/{id}/transactions/{transactionId}/proof-stream', [DocumentController::class, 'streamProofPhoto'])
         ->name('api.v1.documents.proof-stream');
 
-    Route::middleware(['auth:sanctum', 'throttle:api-global'])->group(function (): void {
+    Route::middleware(['auth:sanctum', 'throttle:api-global', EnsureAccountReady::class, OneChangePerDocument::class])->group(function (): void {
         // Authentication, profile & active sessions
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::patch('/auth/profile', [AuthController::class, 'updateProfile']);
@@ -73,10 +90,8 @@ Route::prefix('v1')->group(function (): void {
         Route::delete('/admin/categories/{id}', [DirectoryController::class, 'adminDeleteCategory']);
         Route::post('/admin/mobile-release', [MobileReleaseController::class, 'uploadRelease']);
 
-        // Real-time workspace pulse, SSE stream & push device token registration
+        // Real-time workspace pulse, push device token registration
         Route::get('/events/pulse', [RealtimeController::class, 'pulse']);
-        Route::get('/events/stream', [RealtimeController::class, 'stream'])
-            ->middleware('throttle:realtime-stream');
         Route::post('/devices/push-token', [RealtimeController::class, 'registerPushToken']);
         Route::delete('/devices/push-token', [RealtimeController::class, 'unregisterPushToken']);
 
@@ -138,6 +153,7 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/qr/resolve-pair', [QrController::class, 'resolveDesktopPair']);
         Route::get('/qr/desktop-pair/{token}', [QrController::class, 'resolveDesktopPair']);
         Route::get('/qr/desktop-pair/{token}/status', [QrController::class, 'desktopPairStatus']);
+        Route::get('/qr/desktop-pair/{token}/file', [QrController::class, 'desktopPairFile']);
         Route::post('/attachments/mobile-capture', [QrController::class, 'uploadMobileCapture']);
     });
 });

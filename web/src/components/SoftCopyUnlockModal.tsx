@@ -92,7 +92,7 @@ export const SoftCopyUnlockModal: React.FC = () => {
     }
   }, [softCopyUnlockDocId, doc, isStillSealed, closeSoftCopyUnlock, notify, openDocument]);
 
-  // Instant SSE stream (with automatic fallback poll) while waiting on Tracely Mobile
+  // Check for changes more often while waiting on Tracely Mobile
   useEffect(() => {
     if (!softCopyUnlockDocId || !challenge) return;
     return subscribeInstantSync();

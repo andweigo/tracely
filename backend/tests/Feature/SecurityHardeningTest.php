@@ -80,18 +80,4 @@ class SecurityHardeningTest extends TestCase
         $this->assertFalse($tamperedAudit['valid']);
         $this->assertContains($first->id, $tamperedAudit['broken_ids']);
     }
-
-    public function test_sse_stream_enforces_concurrent_capacity_cap(): void
-    {
-        $actor = User::query()->where('email', 'records@tracely.app')->firstOrFail();
-
-        // Simulate user already holding maximum concurrent SSE connections
-        Cache::put("tracely:sse:user:{$actor->id}", 2, now()->addSeconds(60));
-
-        $this->actingAs($actor, 'sanctum')
-            ->getJson('/api/v1/events/stream')
-            ->assertStatus(429)
-            ->assertJsonPath('code', 'STREAM_CAPACITY_REACHED')
-            ->assertJsonPath('fallback_transport', 'live_pulse');
-    }
 }

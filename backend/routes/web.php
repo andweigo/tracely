@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AdminPortalController;
 use App\Http\Controllers\MobileReleaseController;
 use App\Http\Middleware\EnsureAdminActionPasswordConfirmed;
+use App\Http\Middleware\EnsureSystemAdmin;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -30,7 +31,7 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
     Route::get('/reports/executive-sla', [AdminPortalController::class, 'executiveSlaReport'])->name('reports.executive-sla');
     Route::get('/export/documents.csv', [AdminPortalController::class, 'exportDocumentsCsv'])->name('export.documents');
     Route::get('/export/audit-logs.csv', [AdminPortalController::class, 'exportAuditLogsCsv'])->name('export.audit-logs');
-    Route::get('/system/backup.json', [AdminPortalController::class, 'exportSystemBackup'])->name('system.backup');
+    Route::get('/system/backup.json', [AdminPortalController::class, 'exportSystemBackup'])->name('system.backup')->middleware(EnsureSystemAdmin::class);
 
     // Every mutating Admin Portal action enforces the Admin Password Failsafe
     Route::middleware([EnsureAdminActionPasswordConfirmed::class])->group(function (): void {
@@ -43,20 +44,20 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
         Route::post('/users/{id}/reject', [AdminPortalController::class, 'rejectUser'])->name('users.reject');
 
         // 03 / Administrators & Personnel Directory, RBAC, Provisioning, Delegate Override & Custody Reassignment
-        Route::post('/admins', [AdminPortalController::class, 'provisionAdmin'])->name('admins.provision');
-        Route::post('/users', [AdminPortalController::class, 'provisionUser'])->name('users.provision');
+        Route::post('/admins', [AdminPortalController::class, 'provisionAdmin'])->name('admins.provision')->middleware(EnsureSystemAdmin::class);
+        Route::post('/users', [AdminPortalController::class, 'provisionUser'])->name('users.provision')->middleware(EnsureSystemAdmin::class);
         Route::post('/users/direct-notice', [AdminPortalController::class, 'sendDirectNotice'])->name('users.direct-notice');
-        Route::post('/users/bulk-transfer', [AdminPortalController::class, 'bulkTransferUsers'])->name('users.bulk-transfer');
-        Route::patch('/users/{id}', [AdminPortalController::class, 'updateUser'])->name('users.update');
-        Route::post('/users/{id}/reset-password', [AdminPortalController::class, 'resetUserPassword'])->name('users.reset-password');
-        Route::post('/users/{id}/toggle-active', [AdminPortalController::class, 'toggleUserActive'])->name('users.toggle-active');
-        Route::post('/users/{id}/archive', [AdminPortalController::class, 'archiveUser'])->name('users.archive');
+        Route::post('/users/bulk-transfer', [AdminPortalController::class, 'bulkTransferUsers'])->name('users.bulk-transfer')->middleware(EnsureSystemAdmin::class);
+        Route::patch('/users/{id}', [AdminPortalController::class, 'updateUser'])->name('users.update')->middleware(EnsureSystemAdmin::class);
+        Route::post('/users/{id}/reset-password', [AdminPortalController::class, 'resetUserPassword'])->name('users.reset-password')->middleware(EnsureSystemAdmin::class);
+        Route::post('/users/{id}/toggle-active', [AdminPortalController::class, 'toggleUserActive'])->name('users.toggle-active')->middleware(EnsureSystemAdmin::class);
+        Route::post('/users/{id}/archive', [AdminPortalController::class, 'archiveUser'])->name('users.archive')->middleware(EnsureSystemAdmin::class);
         Route::post('/users/{id}/reassign-custody', [AdminPortalController::class, 'reassignUserCustody'])->name('users.reassign-custody');
-        Route::post('/users/{id}/revoke-all-sessions', [AdminPortalController::class, 'revokeUserSessions'])->name('users.revoke-sessions');
+        Route::post('/users/{id}/revoke-all-sessions', [AdminPortalController::class, 'revokeUserSessions'])->name('users.revoke-sessions')->middleware(EnsureSystemAdmin::class);
 
         // 04 / Offices & Units
         Route::post('/offices', [AdminPortalController::class, 'createOffice'])->name('offices.create');
-        Route::post('/offices/merge', [AdminPortalController::class, 'mergeOffices'])->name('offices.merge');
+        Route::post('/offices/merge', [AdminPortalController::class, 'mergeOffices'])->name('offices.merge')->middleware(EnsureSystemAdmin::class);
         Route::patch('/offices/{id}', [AdminPortalController::class, 'updateOffice'])->name('offices.update');
 
         // 05 & 06 / Custody Overrides, Office Follow-Up Alerts, Categories & SLA Policy Engine
@@ -72,14 +73,14 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
 
         // 07 / Security & Infrastructure Governance
         Route::delete('/sessions/{tokenId}', [AdminPortalController::class, 'revokeSession'])->name('sessions.revoke');
-        Route::post('/sessions/revoke-all-non-admin', [AdminPortalController::class, 'revokeAllStaffSessions'])->name('sessions.revoke-all');
+        Route::post('/sessions/revoke-all-non-admin', [AdminPortalController::class, 'revokeAllStaffSessions'])->name('sessions.revoke-all')->middleware(EnsureSystemAdmin::class);
         Route::post('/integrity/verify', [AdminPortalController::class, 'runIntegrityAudit'])->name('integrity.verify');
         Route::post('/diagnostics/test-push', [AdminPortalController::class, 'sendDiagnosticPush'])->name('diagnostics.test-push');
         Route::delete('/diagnostics/tokens/{id}', [AdminPortalController::class, 'deletePushToken'])->name('diagnostics.delete-token');
 
         // 08 / System Controls, Cleanup & In-Portal APK Publisher
-        Route::post('/system/settings', [AdminPortalController::class, 'saveSystemSettings'])->name('system.settings');
+        Route::post('/system/settings', [AdminPortalController::class, 'saveSystemSettings'])->name('system.settings')->middleware(EnsureSystemAdmin::class);
         Route::post('/system/cleanup', [AdminPortalController::class, 'runSystemCleanup'])->name('system.cleanup');
-        Route::post('/system/publish-apk', [AdminPortalController::class, 'publishAndroidApk'])->name('system.publish-apk');
+        Route::post('/system/publish-apk', [AdminPortalController::class, 'publishAndroidApk'])->name('system.publish-apk')->middleware(EnsureSystemAdmin::class);
     });
 });

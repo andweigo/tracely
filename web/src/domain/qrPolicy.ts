@@ -17,6 +17,7 @@ const IS_VITE_DEV =
 export const DEFAULT_API_BASE_URL = IS_VITE_DEV
   ? LOCAL_DEV_API_BASE_URL
   : PRODUCTION_API_BASE_URL;
+export const APP_DOWNLOAD_URL = `${DEFAULT_API_BASE_URL.replace(/\/api\/v1$/, '')}/download`;
 export const STORAGE_KEY_API_URL = '@sdo_doctrack/api_base_url';
 export const AUTH_REQUIRED = true;
 
@@ -29,7 +30,7 @@ export type ParsedQrToken =
 export function parseOpaqueQrToken(rawValue: string): ParsedQrToken {
   const trimmed = rawValue.trim();
   if (!trimmed) {
-    throw new Error('Enter a tracking code or QR token.');
+    throw new Error('Enter a code or QR token.');
   }
 
   const upper = trimmed.toUpperCase();
@@ -67,6 +68,11 @@ export function parseOpaqueQrToken(rawValue: string): ParsedQrToken {
     return { kind: 'unlock_challenge', opaqueToken: upper.replace(/-/g, '') };
   }
 
+  // Manual entry: the receive code printed on a routing slip (e.g. 9F4A-8B12)
+  if (/^[0-9a-f]{4}-?[0-9a-f]{4}$/i.test(trimmed)) {
+    return { kind: 'document', opaqueToken: upper };
+  }
+
   // Manual entry: human-readable tracking code (e.g. TRC-2026-000142 or legacy SDO-OM-2026-000142)
   if (/^(?:TRC|SDO)-[A-Z0-9]{2,8}(?:-[A-Z0-9]+)+$/i.test(trimmed)) {
     return { kind: 'document', opaqueToken: upper };
@@ -83,7 +89,7 @@ export function parseOpaqueQrToken(rawValue: string): ParsedQrToken {
   }
 
   throw new Error(
-    'Enter a valid Tracely tracking code (e.g. TRC-2026-000142) or opaque QR token.',
+    'Enter a valid receive code (e.g. 9F4A-8B12), tracking code (e.g. TRC-2026-000142) or QR token.',
   );
 }
 
@@ -115,7 +121,9 @@ export interface WebBackendGateway {
     identifier: string,
     password: string,
   ): Promise<{ bearerToken: string; user: import('./types').Personnel }>;
+  requestEmailCode?(email: string): Promise<{ message: string; devCode?: string }>;
   register(payload: {
+    emailCode: string;
     fullName: string;
     employeeId: string;
     email: string;
@@ -223,6 +231,7 @@ export interface WebBackendGateway {
   resolveQr(rawValue: string): Promise<QrResolutionResult>;
   createDesktopPairSession(draftLabel: string): Promise<import('./types').DesktopPairingSession>;
   getDesktopPairStatus?(pairToken: string): Promise<import('./types').DesktopPairStatus>;
+  getDesktopPairFile?(pairToken: string, fileName: string): Promise<File>;
   declareCategory(name: string, code: string): Promise<import('./types').DocumentCategory>;
   markNotificationRead?(notificationId: string): Promise<void>;
   markAllNotificationsRead(): Promise<void>;
@@ -263,11 +272,6 @@ export interface WebBackendGateway {
   ): Promise<import('./types').DocumentCategory>;
   deleteAdminCategory?(categoryId: string): Promise<void>;
   pollRealtimePulse?(sinceCursor: number): Promise<import('./types').RealtimePulseResponse>;
-  streamRealtimeEvents?(
-    sinceCursor: number,
-    signal: AbortSignal,
-    onUpdate: (cursor: number) => void,
-  ): Promise<void>;
   requestPasswordReset?(identifier: string): Promise<{ message: string; devResetCode?: string }>;
   confirmPasswordReset?(identifier: string, resetCode: string, newPassword: string): Promise<string>;
   listRoutingTemplates?(): Promise<ReadonlyArray<import('./types').RoutingTemplate>>;

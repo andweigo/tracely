@@ -37,6 +37,7 @@ export interface PersonnelPreferencesDto {
 }
 
 export interface PersonnelDto {
+  must_change_password?: boolean;
   id: string;
   employee_id: string;
   full_name: string;

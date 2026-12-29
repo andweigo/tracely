@@ -39,7 +39,7 @@ export interface PaginatedResult<T> {
 }
 
 /**
- * Returns true only when the document has a pending transfer targeting the actor's office
+ * Returns true only when the document has a pending transfer targeting the actor's office or the actor by name
  * AND the actor is NOT the sender of that pending transfer (blocks self-receipt).
  */
 export function isPendingReceiptForActor(
@@ -49,7 +49,7 @@ export function isPendingReceiptForActor(
   if (!actor) return false;
   const latest = doc.transactions[doc.transactions.length - 1];
   if (!latest || latest.status !== 'pending') return false;
-  if (doc.currentOffice.id !== actor.office.id) return false;
+  if (doc.currentOffice.id !== actor.office.id && latest.toUserId !== actor.id) return false;
   if (latest.fromUserId && latest.fromUserId === actor.id) return false;
   return true;
 }

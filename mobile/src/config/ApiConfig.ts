@@ -3,9 +3,10 @@ import { NativeModules } from 'react-native';
 import { DomainRuleError } from '../domain/base/DomainRuleError';
 
 const STORAGE_KEY_API_URL = '@sdo_doctrack/api_base_url';
-export const MOBILE_APP_VERSION = '1.0.11';
-export const PRODUCTION_API_BASE_URL =
-  'https://backend-production-43015d9a.up.railway.app/api/v1';
+/** Keep in step with versionName in android/app/build.gradle (a test checks it). */
+export const MOBILE_APP_VERSION = '1.0.13';
+/** The API project's address on Vercel. */
+export const PRODUCTION_API_BASE_URL = 'https://tracely-api.vercel.app/api/v1';
 export const LOCAL_DEV_API_BASE_URL = 'http://127.0.0.1:8000/api/v1';
 
 export function isNewerAppVersion(latest: string, current: string): boolean {
@@ -65,7 +66,8 @@ export class ApiConfig {
         const isDevBuild = typeof __DEV__ !== 'undefined' && __DEV__;
         const isLegacyPlaceholder =
           normalized.startsWith('https://api.tracely.app') ||
-          normalized.startsWith('https://doctrack.depedormin.gov.ph');
+          normalized.startsWith('https://doctrack.depedormin.gov.ph') ||
+          normalized.includes('.up.railway.app');
         const isLocalHttp = normalized.startsWith('http://');
 
         if (isLegacyPlaceholder || (!isDevBuild && isLocalHttp)) {

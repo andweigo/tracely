@@ -158,7 +158,8 @@ export interface WebContextValue {
   clearToast(): void;
   updateApiBaseUrl(rawUrl: string): void;
   signIn(identifier: string, password: string): Promise<void>;
-  registerAccount(input: RegistrationValidationInput): Promise<{ pendingApproval: boolean; message: string }>;
+  requestRegistrationCode(input: RegistrationValidationInput): Promise<{ message: string; devCode?: string }>;
+  registerAccount(input: RegistrationValidationInput, emailCode: string): Promise<{ pendingApproval: boolean; message: string }>;
   signOut(): Promise<void>;
   refreshWorkspace(): Promise<void>;
   refreshWorkspaceSilent(): Promise<void>;
@@ -243,6 +244,7 @@ export interface WebContextValue {
   resolveQr(rawValue: string): Promise<QrResolutionResult>;
   createDesktopPairSession(draftLabel: string): Promise<DesktopPairingSession>;
   checkDesktopPairStatus(pairToken: string): Promise<DesktopPairStatus>;
+  getDesktopPairFile(pairToken: string, fileName: string): Promise<File | null>;
   declareCategory(name: string, code: string): Promise<DocumentCategory>;
   markNotificationRead(notificationId: string): Promise<void>;
   markAllNotificationsRead(): Promise<void>;
@@ -373,9 +375,11 @@ function saveStoredUserPrefs(prefs: UserPreferences): void {
     // Ignore storage restriction
   }
 }
-const WEB_WORKSPACE_POLL_MS = 15_000;
-const WEB_REALTIME_PULSE_MS = 3_000;
-const WEB_BACKGROUND_PULSE_MS = 10_000;
+// The pulse is one tiny request that says whether anything changed; only a change reloads the lists.
+const WEB_WORKSPACE_POLL_MS = 120_000;
+const WEB_REALTIME_PULSE_MS = 15_000;
+const WEB_RECEIVE_PULSE_MS = 3_000;
+const WEB_BACKGROUND_PULSE_MS = 60_000;
 const MAX_ANNOUNCED_NOTIFS_STORED = 200;
 
 function readBrowserNotificationPermission(): NotificationPermission | 'unsupported' {
@@ -635,6 +639,8 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
   const [realtimeTick, setRealtimeTick] = useState(0);
   const [fcmConfigured, setFcmConfigured] = useState(false);
   const realtimeCursorRef = useRef<number>(0);
+  const realtimeSeededRef = useRef(false);
+  const livePulseRef = useRef<() => Promise<void>>(async () => {});
   const [recentScans, setRecentScans] = useState<ReadonlyArray<RecentScanEntry>>(loadStoredRecentScans);
   const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(initialHash.documentId);
   const [verifyToken, setVerifyToken] = useState<string | null>(initialHash.verifyToken);
@@ -730,6 +736,7 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
     setPendingApprovals([]);
     setAdminUsers([]);
     realtimeCursorRef.current = 0;
+    realtimeSeededRef.current = false;
     setRealtimeStatus('polling');
     clearStoredWebSession();
   }, []);
@@ -779,7 +786,11 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
           return mergedFresh;
         });
       } catch (err) {
-        const status = (err as { status?: number } | null)?.status;
+        const { status, code } = (err ?? {}) as { status?: number; code?: string };
+        if (code === 'PASSWORD_CHANGE_REQUIRED') {
+          setActor((prev) => (prev ? { ...prev, mustChangePassword: true } : prev));
+          return;
+        }
         if (status === 401 && bearerTokenRef.current) {
           wipeLocalSession();
         }
@@ -1064,10 +1075,11 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
         if (!alive) return;
         setRealtimeStatus('live');
         setFcmConfigured(res.fcmConfigured);
-        const hadCursor = realtimeCursorRef.current > 0;
+        const seeded = realtimeSeededRef.current;
+        realtimeSeededRef.current = true;
         if (res.cursor > realtimeCursorRef.current) {
           realtimeCursorRef.current = res.cursor;
-          if (hadCursor && res.changed) {
+          if (seeded && res.changed) {
             triggerLiveRefresh();
           }
         }
@@ -1075,6 +1087,8 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
         if (alive) setRealtimeStatus('polling');
       }
     };
+
+    livePulseRef.current = hasPulse ? runPulse : async () => triggerLiveRefresh();
 
     // Seed initial cursor immediately on mount so the very next server event syncs without delay
     if (hasPulse) {
@@ -1242,54 +1256,11 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
     }
   }, [hydrateWorkspace]);
 
+  /** Checks for changes more often while a Receive window waits for the phone. */
   const subscribeInstantSync = useCallback((): (() => void) => {
-    let alive = true;
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const canStream = Boolean(activeGateway.streamRealtimeEvents && controller);
-
-    const runSseLoop = async () => {
-      if (!canStream || !controller || !activeGateway.streamRealtimeEvents) return;
-      while (alive && !controller.signal.aborted) {
-        try {
-          await activeGateway.streamRealtimeEvents(
-            realtimeCursorRef.current,
-            controller.signal,
-            (nextCursor) => {
-              if (!alive) return;
-              if (nextCursor > realtimeCursorRef.current) {
-                realtimeCursorRef.current = nextCursor;
-              }
-              setRealtimeStatus('live');
-              void hydrateWorkspace().then(() => {
-                if (alive) setRealtimeTick((t) => t + 1);
-              });
-            },
-          );
-        } catch {
-          if (!alive || controller.signal.aborted) break;
-          await new Promise<void>((resolve) => {
-            window.setTimeout(resolve, 1500);
-          });
-        }
-      }
-    };
-
-    if (canStream) {
-      void runSseLoop();
-    }
-
-    const fallbackTimer = window.setInterval(() => {
-      if (alive) {
-        void refreshWorkspaceSilentStable();
-      }
-    }, 2500);
-
-    return () => {
-      alive = false;
-      controller?.abort();
-      window.clearInterval(fallbackTimer);
-    };
-  }, [activeGateway, hydrateWorkspace, refreshWorkspaceSilentStable]);
+    const id = window.setInterval(() => void livePulseRef.current(), WEB_RECEIVE_PULSE_MS);
+    return () => window.clearInterval(id);
+  }, []);
 
   const loadRoutingTemplatesStable = useCallback(async (): Promise<ReadonlyArray<RoutingTemplate>> => {
     if (!activeGateway.listRoutingTemplates) {
@@ -1649,7 +1620,7 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
       if (!activeGateway.requestPasswordReset) {
         return {
           message:
-            'If an active Tracely account matches that Employee ID or email, a 15-minute reset code has been issued.',
+            'If an active Tracely account matches that Employee ID or email, a 6-digit code has been emailed.',
         };
       }
       return runAction(() => activeGateway.requestPasswordReset!(identifier));
@@ -1754,12 +1725,20 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
       notify('success', 'Server API URL saved.');
     },
     signIn: signInAction,
-    registerAccount: async (input) => {
+    requestRegistrationCode: async (input) => {
+      const { email } = AuthInputPolicy.validateRegistration(input);
+      return runAction(async () => {
+        if (!activeGateway.requestEmailCode) throw new Error('Sign-up is unavailable on this server.');
+        return activeGateway.requestEmailCode(email);
+      });
+    },
+    registerAccount: async (input, emailCode) => {
       const clean = AuthInputPolicy.validateRegistration(input);
       return runAction(async () => {
         const outcome = await activeGateway.register({
           ...clean,
           password: input.password,
+          emailCode,
         });
         if (!outcome.pendingApproval && outcome.user && outcome.bearerToken) {
           bearerTokenRef.current = outcome.bearerToken;
@@ -2169,6 +2148,8 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
       }),
     createDesktopPairSession: async (draftLabel) =>
       runAction(() => activeGateway.createDesktopPairSession(draftLabel)),
+    getDesktopPairFile: async (pairToken, fileName) =>
+      (await activeGateway.getDesktopPairFile?.(pairToken, fileName)) ?? null,
     checkDesktopPairStatus: async (pairToken) => {
       if (!activeGateway.getDesktopPairStatus) {
         return { pairToken, attached: false };
@@ -2280,6 +2261,7 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
       runAction(async () => {
         await activeGateway.changePassword(currentPassword, newPassword);
         setActor((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
+        await hydrateWorkspace({ silentNotifications: true }).catch(() => {});
       }, 'Password updated across Tracely.'),
     loadPendingUsers: async () => {
       if (!actor || !canApproveAccounts || !activeGateway.listPendingUsers) {

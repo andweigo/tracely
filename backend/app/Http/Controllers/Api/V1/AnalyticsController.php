@@ -64,6 +64,7 @@ class AnalyticsController extends Controller
         $activeCount = 0;
         $stalledCount = 0;
         $overdueCount = 0;
+        $finishedLateCount = 0;
         $atRiskCount = 0;
         $onTrackCount = 0;
         $turnaroundHoursList = [];
@@ -105,6 +106,9 @@ class AnalyticsController extends Controller
 
             if ($isCompleted) {
                 $completedCount++;
+                if ($doc->updated_at?->greaterThan($doc->sla_due_at)) {
+                    $finishedLateCount++;
+                }
                 $completedKey = $doc->updated_at?->format('Y-m');
                 if ($completedKey && isset($months[$completedKey])) {
                     $months[$completedKey]['completed_count']++;
@@ -175,7 +179,7 @@ class AnalyticsController extends Controller
 
         $onTimeDenominator = $activeCount + $completedCount;
         $onTimeRatePercent = $onTimeDenominator > 0
-            ? (int) round((($onTimeDenominator - $overdueCount) / $onTimeDenominator) * 100)
+            ? (int) round((($onTimeDenominator - $overdueCount - $finishedLateCount) / $onTimeDenominator) * 100)
             : 100;
 
         $byOffice = collect($officeMap)

@@ -56,6 +56,21 @@ describe('DocsTracker React Native App', () => {
     return renderer!;
   };
 
+  // The Android back button: the newest listener answers it.
+  const backHandlers: Array<() => unknown> = [];
+  const pressAndroidBack = () =>
+    ReactTestRenderer.act(async () => {
+      backHandlers[backHandlers.length - 1]?.();
+    });
+
+  beforeEach(() => {
+    backHandlers.length = 0;
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+      backHandlers.push(handler as () => unknown);
+      return { remove: () => void backHandlers.splice(backHandlers.indexOf(handler as () => unknown), 1) };
+    });
+  });
+
   afterEach(async () => {
     while (mounted.length > 0) {
       const inst = mounted.pop();
@@ -80,7 +95,7 @@ describe('DocsTracker React Native App', () => {
     await ReactTestRenderer.act(async () => {
       forgotBtn.props.onPress();
     });
-    expect(extractRenderedText(renderer.toJSON())).toContain('Send Reset Code');
+    expect(extractRenderedText(renderer.toJSON())).toContain('Email Me a Code');
   });
 
   test('opens directly into Inbox workspace when login gate is explicitly deferred', async () => {
@@ -179,10 +194,9 @@ describe('DocsTracker React Native App', () => {
     });
 
     const profileText = extractRenderedText(renderer.toJSON());
-    expect(profileText).toContain('Profile & Security');
-    expect(profileText).toContain('HR-LOCKED IDENTITY');
+    expect(profileText).toContain('TRACELY ID CARD');
     expect(profileText).toContain('Unit Head');
-    expect(profileText).toContain('Desk Workload Overview');
+    expect(profileText).toContain('BUDGET');
     expect(profileText).toContain('Device Lock for Confidential Docs');
     expect(profileText).toContain('Active Devices & Sanctum Sessions');
     expect(profileText).toContain('Change Account Password');
@@ -266,7 +280,6 @@ describe('DocsTracker React Native App', () => {
     });
 
     const scannerText = extractRenderedText(renderer.toJSON());
-    expect(scannerText).toContain('QR Scanner');
     expect(scannerText).toContain('Scan to receive');
     expect(scannerText).toContain(
       'Point at a Tracely Web Unlock QR, routing slip QR, or attach code.',
@@ -418,7 +431,7 @@ describe('DocsTracker React Native App', () => {
     expect(loginText).toContain('Tracely');
     expect(loginText).toContain('Employee ID or Work Email');
     expect(loginText).toContain('Create Account');
-    expect(loginText).toContain('Back to Workspace');
+    expect(loginText).toContain('Back');
     expect(
       renderer.root.findAll((node) => node.props.accessibilityLabel === 'Tracely app icon')
         .length,
@@ -440,11 +453,7 @@ describe('DocsTracker React Native App', () => {
     expect(
       renderer.root.findAllByProps({ testID: 'mobile-register-office-dropdown' }).length,
     ).toBeGreaterThan(0);
-    expect(registerText).toContain('0/50');
-    expect(registerText).toContain('0/16');
-    expect(registerText).toContain('0/64');
-    expect(registerText).toContain('0/32');
-    expect(registerText).toContain('Submit Registration');
+    expect(registerText).toContain('Email Me a Code');
     // Password validation chips stay hidden until the user starts typing a password
     expect(registerText).not.toContain('Upper & lower');
 
@@ -458,7 +467,6 @@ describe('DocsTracker React Native App', () => {
     const typingPasswordText = extractRenderedText(renderer.toJSON());
     expect(typingPasswordText).toContain('8–32 chars');
     expect(typingPasswordText).toContain('Upper & lower');
-    expect(typingPasswordText).toContain('8/32');
 
     const placeholders = renderer.root
       .findAll((node) => typeof node.props.placeholder === 'string')
@@ -485,13 +493,12 @@ describe('DocsTracker React Native App', () => {
     const customOfficeText = extractRenderedText(renderer.toJSON());
     expect(customOfficeText).toContain('Custom Office / Unit Code');
     expect(customOfficeText).toContain('Custom Office / Unit Name');
-    expect(customOfficeText).toContain('0/12');
 
-    // Return to workspace via Back to Workspace
+    // Return to the workspace
     const backBtn = renderer.root.findAll(
       (node) =>
         typeof node.props.onPress === 'function' &&
-        extractInstanceText(node).includes('Back to Workspace'),
+        extractInstanceText(node).trim() === 'Back',
     );
     await ReactTestRenderer.act(async () => {
       backBtn[backBtn.length - 1].props.onPress();
@@ -506,19 +513,12 @@ describe('DocsTracker React Native App', () => {
     const renderer = await mountApp(<App dependencies={deps} />);
 
     const step1Text = extractRenderedText(renderer.toJSON());
-    expect(step1Text).toContain('TRACELY');
-    expect(step1Text).toContain('Every Document. Every Desk.');
+    expect(step1Text).toContain('Tracely');
+    expect(step1Text).toContain('Know where every file is.');
     expect(step1Text).not.toContain('DepEd SDO Oriental Mindoro');
     expect(step1Text).not.toContain('Tap icon to replay animation');
     expect(step1Text).toContain('Continue');
     expect(step1Text).toContain('Skip');
-
-    const replayIconBtn = renderer.root.find(
-      (node) => node.props.accessibilityLabel === 'Tracely app icon',
-    );
-    await ReactTestRenderer.act(async () => {
-      replayIconBtn.props.onPress();
-    });
 
     const continueBtn1 = renderer.root.findAll(
       (node) =>
@@ -530,7 +530,7 @@ describe('DocsTracker React Native App', () => {
     });
 
     const step2Text = extractRenderedText(renderer.toJSON());
-    expect(step2Text).toContain('Scan to Receive. Sync Offline.');
+    expect(step2Text).toContain('Scan QR to');
 
     const continueBtn2 = renderer.root.findAll(
       (node) =>
@@ -542,15 +542,14 @@ describe('DocsTracker React Native App', () => {
     });
 
     const step3Text = extractRenderedText(renderer.toJSON());
-    expect(step3Text).toContain('Security Built Into Every Step.');
+    expect(step3Text).toContain('Private by');
     expect(step3Text).toContain('Get Started');
-    expect(step3Text).toContain('Sign In or Create Account');
     expect(step3Text).not.toContain('Skip');
 
     const authEntryBtn = renderer.root.findAll(
       (node) =>
         typeof node.props.onPress === 'function' &&
-        extractInstanceText(node).trim() === 'Sign In or Create Account',
+        extractInstanceText(node).trim() === 'Get Started',
     );
     await ReactTestRenderer.act(async () => {
       await authEntryBtn[authEntryBtn.length - 1].props.onPress();
@@ -558,14 +557,13 @@ describe('DocsTracker React Native App', () => {
 
     const authText = extractRenderedText(renderer.toJSON());
     expect(authText).toContain('Employee ID or Work Email');
-    expect(authText).toContain('Intro');
 
     // Subsequent launch persists onboarding completion and opens workspace directly when deferred
     const { deps: nextLaunchDeps } = createTestAppDependencies({ skipOnboarding: false });
     const nextRenderer = await mountApp(<App dependencies={nextLaunchDeps} requireAuth={false} />);
     const nextText = extractRenderedText(nextRenderer.toJSON());
     expect(nextText).toContain('Scan to receive');
-    expect(nextText).not.toContain('Every Document. Every Desk.');
+    expect(nextText).not.toContain('Know where every');
   });
 
   test('places highlighted Send tab in center of BottomNav without Inbox Hard Copy badge and generates QR slips from SendScreen', async () => {
@@ -611,7 +609,6 @@ describe('DocsTracker React Native App', () => {
     });
 
     const softViewText = extractRenderedText(renderer.toJSON());
-    expect(softViewText).toContain('Send Document');
     expect(softViewText).toContain('Soft Copy');
     expect(softViewText).toContain('Hard Copy');
     expect(softViewText).toContain('Select PDF or Image');
@@ -803,14 +800,7 @@ describe('DocsTracker React Native App', () => {
     });
 
     // Open Restricted document (SDO-OM-2026-000115), inspect Share Slip & Device Lock gate
-    const backBtn = nextRenderer.root.find(
-      (node) =>
-        node.props.accessibilityLabel === 'Back to inbox' &&
-        typeof node.props.onPress === 'function',
-    );
-    await ReactTestRenderer.act(async () => {
-      backBtn.props.onPress();
-    });
+    await pressAndroidBack();
 
     const restrictedCard = nextRenderer.root.findAll(
       (node) =>
@@ -852,7 +842,7 @@ describe('DocsTracker React Native App', () => {
     const view60sBtn = nextRenderer.root.findAll(
       (node) =>
         typeof node.props.onPress === 'function' &&
-        extractInstanceText(node).includes('60s View'),
+        extractInstanceText(node).trim() === 'View',
     )[0];
     await ReactTestRenderer.act(async () => {
       await view60sBtn.props.onPress();
@@ -1396,7 +1386,7 @@ describe('DocsTracker React Native App', () => {
       headerProfileBtn.props.onPress();
     });
 
-    expect(extractRenderedText(renderer.toJSON())).toContain('Profile & Security');
+    expect(extractRenderedText(renderer.toJSON())).toContain('TRACELY ID CARD');
 
     // Tap "Edit Info, Preferences & Settings" -> navigates to dedicated UserProfileScreen
     const openUserProfileBtn = renderer.root.findByProps({
@@ -1481,7 +1471,7 @@ describe('DocsTracker React Native App', () => {
     // 1. Pending incoming Soft Copy SDO-OM-2026-000142 renders as a sealed QR card with "Scan QR in Tracely Web"; tapping redirects to Scanner
     expect(renderer.root.findAllByProps({ testID: 'mobile-sealed-qr-card-doc-142' }).length).toBeGreaterThan(0);
     expect(extractRenderedText(renderer.toJSON())).toContain('Scan QR in Tracely Web');
-    expect(extractRenderedText(renderer.toJSON())).not.toContain('60s View');
+    expect(extractRenderedText(renderer.toJSON())).not.toContain('View');
 
     const sealedTrigger = renderer.root.findByProps({
       testID: 'mobile-sealed-qr-trigger-doc-142',
@@ -1553,7 +1543,7 @@ describe('DocsTracker React Native App', () => {
     await ReactTestRenderer.act(async () => {
       filesTab.props.onPress();
     });
-    expect(extractRenderedText(renderer.toJSON())).toContain('60s View');
+    expect(extractRenderedText(renderer.toJSON())).toContain('View');
 
     // 2. Navigate to SendScreen and create a custom category inline
     const backBtn = renderer.root.find(
@@ -1638,7 +1628,7 @@ describe('DocsTracker React Native App', () => {
 
     const completedScreenText = extractRenderedText(renderer.toJSON());
     expect(completedScreenText).toContain('SDO-OM-2026-000115');
-    expect(completedScreenText).toContain('Approved & Released');
+    expect(completedScreenText).toContain('Approved (1)');
   });
 
   test('unlocks Soft Copy via 6-char Tracely Web code, with no password fallback', async () => {
@@ -1869,7 +1859,7 @@ describe('DocsTracker React Native App', () => {
     const openUserProfileBtn = renderer.root.findByProps({
       testID: 'mobile-open-user-profile-btn',
     });
-    expect(extractRenderedText(renderer.toJSON())).toContain('HR-LOCKED IDENTITY');
+    expect(extractRenderedText(renderer.toJSON())).toContain('TRACELY ID CARD');
 
     // 5. User Profile locks email read-only, removes HR-Assigned card, and applies theme color to Dashboard
     await ReactTestRenderer.act(async () => {
@@ -1889,18 +1879,8 @@ describe('DocsTracker React Native App', () => {
     });
 
     // 6. Navigate back through history cleanly: UserProfile -> Profile -> Dashboard (main screen!)
-    const backToProfileBtn = renderer.root.findByProps({
-      accessibilityLabel: 'Back to Desk Profile',
-    });
-    await ReactTestRenderer.act(async () => {
-      backToProfileBtn.props.onPress();
-    });
-    const backFromProfileBtn = renderer.root.findByProps({
-      accessibilityLabel: 'Back to inbox',
-    });
-    await ReactTestRenderer.act(async () => {
-      backFromProfileBtn.props.onPress();
-    });
+    await pressAndroidBack();
+    await pressAndroidBack();
 
     // Returned directly to Dashboard (previous screen in history), with saved Teal (#0F766E)
     expect(
@@ -1942,19 +1922,14 @@ describe('DocsTracker React Native App', () => {
     );
     expect(devText).toContain('Andrei Obligar');
     const settingsFullText = extractRenderedText(renderer.toJSON());
-    expect(settingsFullText).toContain('Folder Preferences');
+    expect(settingsFullText).toContain('Folder Design');
     expect(settingsFullText).toContain('Device & Service Permissions');
     expect(settingsFullText).toContain('Terms & Conditions');
     expect(settingsFullText).toContain('Privacy Policy');
     expect(settingsFullText).not.toMatch(/DepEd|SDO|Sanctum|Bearer|http:\/\/|https:\/\//i);
 
     // Tapping Back from Settings returns cleanly to Dashboard instead of exiting
-    const backFromSettingsBtn = renderer.root.findByProps({
-      accessibilityLabel: 'Back to dashboard',
-    });
-    await ReactTestRenderer.act(async () => {
-      backFromSettingsBtn.props.onPress();
-    });
+    await pressAndroidBack();
     expect(
       renderer.root.findAllByProps({ testID: 'mobile-dashboard-screen' }).length,
     ).toBeGreaterThan(0);
@@ -2141,7 +2116,7 @@ describe('DocsTracker React Native App', () => {
     const submitBtn = renderer.root.findAll(
       (node) =>
         typeof node.props.onPress === 'function' &&
-        extractInstanceText(node).trim() === 'Submit Registration',
+        extractInstanceText(node).trim() === 'Email Me a Code',
     );
     await ReactTestRenderer.act(async () => {
       await submitBtn[submitBtn.length - 1].props.onPress();
@@ -2158,10 +2133,18 @@ describe('DocsTracker React Native App', () => {
     const submitBtnReady = renderer.root.findAll(
       (node) =>
         typeof node.props.onPress === 'function' &&
-        extractInstanceText(node).trim() === 'Submit Registration',
+        extractInstanceText(node).trim() === 'Email Me a Code',
     );
     await ReactTestRenderer.act(async () => {
       await submitBtnReady[submitBtnReady.length - 1].props.onPress();
+    });
+
+    // The account is only submitted together with the emailed 6-digit code
+    expect(renderer.root.findAllByProps({ testID: 'mobile-register-code-step' }).length).toBeGreaterThan(0);
+    expect(renderer.root.findByProps({ testID: 'mobile-register-submit-btn' }).props.disabled).toBe(true);
+    await fillByPlaceholder('492013', '492013');
+    await ReactTestRenderer.act(async () => {
+      await renderer.root.findByProps({ testID: 'mobile-register-submit-btn' }).props.onPress();
     });
 
     // Redirected straight to PendingApprovalScreen

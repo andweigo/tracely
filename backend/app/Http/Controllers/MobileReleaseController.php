@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\ApiDomainException;
+use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Illuminate\View\View;
@@ -23,8 +25,8 @@ class MobileReleaseController extends Controller
 
     public function showDownloadPage(): View
     {
-        $meta = $this->readReleaseMeta();
-        $apkExists = is_file($this->apkFullPath());
+        $meta = self::currentRelease();
+        $apkExists = isset($meta['url']) || is_file($this->apkFullPath());
 
         return view('mobile-download', [
             'available' => $apkExists,
@@ -36,8 +38,8 @@ class MobileReleaseController extends Controller
 
     public function latestRelease(): JsonResponse
     {
-        $meta = $this->readReleaseMeta();
-        $apkExists = is_file($this->apkFullPath());
+        $meta = self::currentRelease();
+        $apkExists = isset($meta['url']) || is_file($this->apkFullPath());
 
         if (! $apkExists || ! is_array($meta)) {
             return response()->json([
@@ -59,8 +61,12 @@ class MobileReleaseController extends Controller
         ]);
     }
 
-    public function downloadApk(): BinaryFileResponse|JsonResponse
+    public function downloadApk(): BinaryFileResponse|JsonResponse|RedirectResponse
     {
+        if ($url = self::currentRelease()['url'] ?? null) {
+            return redirect()->away($url);
+        }
+
         $path = $this->apkFullPath();
         if (! is_file($path)) {
             return response()->json([
@@ -169,9 +175,14 @@ class MobileReleaseController extends Controller
     /**
      * @return array<string, mixed>|null
      */
-    private function readReleaseMeta(): ?array
+    public static function currentRelease(): ?array
     {
-        $metaPath = $this->metaFullPath();
+        $link = json_decode((string) SystemSetting::getValue('mobile_release', ''), true);
+        if (is_array($link)) {
+            return $link;
+        }
+
+        $metaPath = storage_path(self::META_RELATIVE_PATH);
         if (is_file($metaPath)) {
             $decoded = json_decode((string) file_get_contents($metaPath), true);
             if (is_array($decoded)) {
@@ -179,7 +190,7 @@ class MobileReleaseController extends Controller
             }
         }
 
-        $apkPath = $this->apkFullPath();
+        $apkPath = storage_path(self::APK_RELATIVE_PATH);
         if (! is_file($apkPath)) {
             return null;
         }

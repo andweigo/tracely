@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\DesktopPairing;
 use App\Models\Document;
 use App\Models\MobileCapture;
+use App\Models\RoutingTransaction;
 use App\Models\User;
 use App\Services\AccessPolicyService;
 use App\Services\AuditLogger;
@@ -16,6 +17,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Response;
 
 class QrController extends Controller
 {
@@ -47,6 +49,9 @@ class QrController extends Controller
                 $query->where('qr_token', $clean)
                     ->orWhereRaw('LOWER(qr_token) = ?', [$cleanLower])
                     ->orWhereRaw('UPPER(tracking_code) = ?', [$cleanUpper]);
+                if (preg_match('/^[0-9a-f]{4}-?[0-9a-f]{4}$/i', $clean)) {
+                    $query->orWhere('qr_token', 'like', str_replace('-', '', $cleanLower).'%');
+                }
             })
             ->first();
         if (! $doc) {
@@ -72,6 +77,14 @@ class QrController extends Controller
                 $deviceLabel,
             );
             throw new ApiDomainException($decision['code'], $decision['reason'], 403);
+        }
+
+        if ($this->policy->isSealedForActor($actor, $doc) && ! $doc->matchesSlipCode($clean)) {
+            throw new ApiDomainException(
+                'QR_VERIFICATION_REQUIRED',
+                'The tracking number alone can\'t open a sealed document. Scan the QR on its slip, or type the receive code printed under it.',
+                422,
+            );
         }
 
         $this->audit->record(
@@ -183,6 +196,21 @@ class QrController extends Controller
         ]);
     }
 
+    /** Hands the phone's photo to the paired desktop, which adds it to the draft like any picked file. */
+    public function desktopPairFile(string $token, Request $request): Response
+    {
+        /** @var DesktopPairing|null $pairing */
+        $pairing = DesktopPairing::query()->find($token);
+        if (! $pairing || $pairing->owner_user_id !== $request->user()->id || ! $pairing->attached_storage_key) {
+            throw new ApiDomainException('PAIR_FILE_NOT_FOUND', 'No photo is attached to this pairing.', 404);
+        }
+
+        return Storage::disk('local')->response($pairing->attached_storage_key, null, [
+            'Content-Type' => $pairing->attached_mime_type,
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
     public function verifyTransmittal(Request $request, ?string $token = null): JsonResponse
     {
         $raw = (string) ($token ?? $request->input('token', ''));
@@ -191,8 +219,7 @@ class QrController extends Controller
 
         $doc = Document::query()
             ->with(['currentOffice', 'versions', 'externalMilestones'])
-            ->where('qr_token', $opaqueToken)
-            ->orWhereRaw('UPPER(tracking_code) = ?', [strtoupper($opaqueToken)])
+            ->where('qr_token', strtolower($opaqueToken))
             ->first();
 
         if (! $doc) {
@@ -214,7 +241,7 @@ class QrController extends Controller
     public function uploadMobileCapture(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'target_type' => ['required', 'in:desktop_pair,receipt_proof,revision_draft'],
+            'target_type' => ['required', 'in:desktop_pair,receipt_proof'],
             'target_id' => ['required', 'string', 'max:64'],
             'sha256_checksum' => ['nullable', 'string', 'size:64', 'regex:/^[0-9a-fA-F]{64}$/'],
             'exif_stripped' => ['nullable'],
@@ -227,11 +254,8 @@ class QrController extends Controller
         $file = $request->file('photo');
         $sha256 = $this->workflow->verifyUploadedFileChecksum($file, $validated['sha256_checksum'] ?? null);
 
-        $captureId = 'cap-'.Str::uuid()->toString();
-        $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
-        $storageKey = "captures/{$captureId}.{$ext}";
-        Storage::disk('local')->putFileAs('captures', $file, "{$captureId}.{$ext}");
-
+        $pairing = null;
+        $receipt = null;
         if ($validated['target_type'] === 'desktop_pair') {
             /** @var DesktopPairing|null $pairing */
             $pairing = DesktopPairing::query()->find($validated['target_id']);
@@ -241,7 +265,32 @@ class QrController extends Controller
             if ($pairing->owner_user_id !== $actor->id) {
                 throw new ApiDomainException('PAIR_USER_MISMATCH', 'Pairing token belongs to another user.', 403);
             }
+        } else {
+            $doc = Document::query()->with(['transactions', 'participants'])->findOrFail($validated['target_id']);
+            $this->policy->enforceFullCustody($actor, $doc);
+            $receipt = $doc->transactions->last(
+                fn (RoutingTransaction $tx): bool => $tx->receipt_status === 'acknowledged' && $tx->to_office_id === $actor->office_id,
+            );
+            if (! $receipt) {
+                throw new ApiDomainException('NO_RECEIPT_YET', 'Receive this document first, then add the photo.', 422);
+            }
+        }
 
+        $captureId = 'cap-'.Str::uuid()->toString();
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+        $storageKey = "captures/{$captureId}.{$ext}";
+        Storage::disk('local')->putFileAs('captures', $file, "{$captureId}.{$ext}");
+
+        $receipt?->update([
+            'proof_photo_file_name' => $file->getClientOriginalName() ?: "capture.{$ext}",
+            'proof_photo_compressed_bytes' => (int) $file->getSize(),
+            'proof_photo_sha256' => $sha256,
+            'proof_photo_exif_stripped' => filter_var($request->input('exif_stripped', false), FILTER_VALIDATE_BOOLEAN),
+            'proof_photo_storage_key' => $storageKey,
+            'proof_photo_captured_at' => now(),
+        ]);
+
+        if ($pairing) {
             $pairing->update([
                 'attached_file_name' => $file->getClientOriginalName() ?: "capture.{$ext}",
                 'attached_sha256' => $sha256,
@@ -268,9 +317,9 @@ class QrController extends Controller
         $this->audit->record(
             $actor,
             'mobile_photo_attached',
-            null,
-            null,
-            "Uploaded sanitized mobile capture for {$validated['target_type']} ({$validated['target_id']})",
+            $receipt?->document_id,
+            isset($doc) ? $doc->tracking_code : null,
+            $receipt ? "Attached a receipt photo to {$doc->tracking_code}" : 'Sent a phone photo to a paired desktop draft',
             $actor->currentAccessToken()?->name ?? 'Tracely Mobile',
         );
 

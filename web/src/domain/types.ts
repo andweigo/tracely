@@ -240,6 +240,8 @@ export interface DocumentRecord {
   readonly attachmentCount?: number;
   readonly trackingCode: string;
   readonly qrToken: string;
+  /** Short code printed on the routing slip; empty while the document is sealed for this user. */
+  readonly receiveCode?: string;
   readonly title: string;
   readonly categoryId: string;
   readonly categoryName: string;

@@ -139,6 +139,7 @@ const PasswordRequirementChip: React.FC<PasswordRequirementChipProps> = ({ label
 export const LoginScreen: React.FC = () => {
   const {
     signIn,
+    requestRegistrationCode,
     registerAccount,
     requestPasswordReset,
     confirmPasswordReset,
@@ -184,6 +185,8 @@ export const LoginScreen: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [pendingNotice, setPendingNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [registerStep, setRegisterStep] = useState<'details' | 'code'>('details');
+  const [emailCode, setEmailCode] = useState('');
   const [resetIdentifier, setResetIdentifier] = useState('');
   const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
   const [resetCode, setResetCode] = useState('');
@@ -239,7 +242,7 @@ export const LoginScreen: React.FC = () => {
       );
       setResetStep('confirm');
     } catch (err) {
-      setFormError(normalizeMobileErrorMessage(err, 'Unable to request reset code.'));
+      setFormError(normalizeMobileErrorMessage(err, 'Unable to send a code.'));
     }
   };
 
@@ -276,7 +279,7 @@ export const LoginScreen: React.FC = () => {
     }
   };
 
-  const handleRegister = async () => {
+  const handleRegister = async (sendCode: boolean) => {
     setFormError(null);
     if (!acceptedTerms) {
       setFormError('Please agree to the Terms and Conditions and Privacy Policy to continue.');
@@ -287,7 +290,7 @@ export const LoginScreen: React.FC = () => {
         ? customOfficeCode.trim().toUpperCase()
         : (selectedPresetOffice?.code ?? selectedOfficeKey);
 
-      const outcome = await registerAccount({
+      const details = {
         fullName,
         employeeId: employeeId.trim().toUpperCase(),
         email,
@@ -297,8 +300,18 @@ export const LoginScreen: React.FC = () => {
         customOfficeName: isCustomOffice ? customOfficeName : undefined,
         password: regPassword,
         confirmPassword,
-      });
+      };
+      if (sendCode) {
+        const res = await requestRegistrationCode(details);
+        setPendingNotice(res.devCode ? `${res.message} (Dev code: ${res.devCode})` : res.message);
+        setEmailCode('');
+        setRegisterStep('code');
+        return;
+      }
+      const outcome = await registerAccount(details, emailCode.trim());
 
+      setRegisterStep('details');
+      setEmailCode('');
       setRegPassword('');
       setConfirmPassword('');
       if (outcome.pendingApproval) {
@@ -464,8 +477,8 @@ export const LoginScreen: React.FC = () => {
           <View style={styles.card}>
             <Text style={styles.cardLead}>
               {resetStep === 'request'
-                ? 'Request a 15-minute reset code for your Tracely account.'
-                : 'Enter your 6-character reset code and choose a new strong password.'}
+                ? 'We will email a 6-digit code to the address on your account.'
+                : 'Enter the 6-digit code from the email and choose a new strong password.'}
             </Text>
 
             {pendingNotice ? (
@@ -500,17 +513,18 @@ export const LoginScreen: React.FC = () => {
                     (isBusy || !resetIdentifier.trim()) && styles.disabled,
                   ]}
                 >
-                  <Text style={styles.primaryBtnText}>Send Reset Code</Text>
+                  <Text style={styles.primaryBtnText}>Email Me a Code</Text>
                 </Pressable>
               </>
             ) : (
               <>
                 <AuthField
-                  label="6-Character Reset Code"
+                  label="6-Digit Code"
                   value={resetCode}
                   onChangeText={setResetCode}
-                  placeholder="e.g. K7P-492"
-                  maxLength={16}
+                  placeholder="e.g. 492013"
+                  maxLength={6}
+                  keyboardType="number-pad"
                   monospace
                 />
                 <AuthField
@@ -548,6 +562,65 @@ export const LoginScreen: React.FC = () => {
               style={styles.switchPrompt}
             >
               <Text style={styles.switchPromptLink}>Back to Sign In</Text>
+            </Pressable>
+          </View>
+        ) : registerStep === 'code' ? (
+          <View style={styles.card} testID="mobile-register-code-step">
+            <Text style={styles.cardLead}>Enter the 6-digit code from the email to finish.</Text>
+
+            {pendingNotice ? (
+              <View style={styles.noticeCard}>
+                <Text style={styles.noticeBody}>{pendingNotice}</Text>
+              </View>
+            ) : null}
+
+            {formError ? (
+              <View style={styles.errorBanner}>
+                <AlertCircle size={15} color={SDO_COLORS.roseText} />
+                <Text style={styles.errorBannerText}>{formError}</Text>
+              </View>
+            ) : null}
+
+            <AuthField
+              label="6-Digit Code"
+              value={emailCode}
+              onChangeText={(text) => {
+                setFormError(null);
+                setEmailCode(text);
+              }}
+              placeholder="e.g. 492013"
+              maxLength={6}
+              keyboardType="number-pad"
+              helperText="Not there? Check your spam folder."
+              monospace
+            />
+            <Pressable
+              testID="mobile-register-submit-btn"
+              onPress={() => handleRegister(false)}
+              disabled={isBusy || emailCode.trim().length !== 6}
+              accessibilityRole="button"
+              style={[styles.primaryBtn, (isBusy || emailCode.trim().length !== 6) && styles.disabled]}
+            >
+              <Text style={styles.primaryBtnText}>Submit Registration</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => handleRegister(true)}
+              disabled={isBusy}
+              accessibilityRole="button"
+              style={styles.switchPrompt}
+            >
+              <Text style={styles.switchPromptLink}>Send a New Code</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setRegisterStep('details');
+                setPendingNotice(null);
+                setFormError(null);
+              }}
+              accessibilityRole="button"
+              style={styles.switchPrompt}
+            >
+              <Text style={styles.switchPromptLink}>Back to Details</Text>
             </Pressable>
           </View>
         ) : (
@@ -879,7 +952,8 @@ export const LoginScreen: React.FC = () => {
             </View>
 
             <Pressable
-              onPress={handleRegister}
+              testID="mobile-register-send-code-btn"
+              onPress={() => handleRegister(true)}
               disabled={isBusy}
               accessibilityRole="button"
               style={[styles.primaryBtn, isBusy && styles.disabled]}
@@ -887,7 +961,7 @@ export const LoginScreen: React.FC = () => {
               {isBusy ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Text style={styles.primaryBtnText}>Submit Registration</Text>
+                <Text style={styles.primaryBtnText}>Email Me a Code</Text>
               )}
             </Pressable>
 

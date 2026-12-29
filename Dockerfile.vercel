@@ -1,7 +1,29 @@
+# Tracely API and Admin portal. Vercel builds this file by its name.
 FROM php:8.4-apache
+
+# Everything that is the same for every deployment. Secrets and addresses go in
+# the Vercel project's Environment Variables (see backend/.env.example).
+ENV APP_ENV=production \
+    APP_DEBUG=false \
+    LOG_CHANNEL=stderr \
+    LOG_LEVEL=warning \
+    DB_CONNECTION=mysql \
+    DB_PORT=4000 \
+    MYSQL_ATTR_SSL_CA=/etc/ssl/certs/ca-certificates.crt \
+    SESSION_DRIVER=database \
+    SESSION_SECURE_COOKIE=true \
+    CACHE_STORE=database \
+    QUEUE_CONNECTION=sync \
+    FILES_DRIVER=database \
+    MAX_UPLOAD_KB=4096 \
+    MAIL_MAILER=smtp \
+    MAIL_HOST=smtp.gmail.com \
+    MAIL_PORT=587 \
+    ENABLE_SCHEDULER=false
 
 # Install system dependencies and required PHP extensions for Laravel 13 + MySQL
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
     curl \
     git \
     unzip \
@@ -58,6 +80,7 @@ RUN mkdir -p \
         bootstrap/cache \
     && composer dump-autoload --optimize --no-dev --no-interaction \
     && php artisan package:discover --ansi --no-interaction \
+    && php artisan view:cache --no-interaction \
     && chown -R www-data:www-data /var/www/html/backend/storage /var/www/html/backend/bootstrap/cache
 
 # Apply PHP production config, ensure single Apache MPM (prefork for mod_php), and install entrypoint
@@ -68,6 +91,6 @@ RUN rm -f /etc/apache2/mods-enabled/mpm_event.* /etc/apache2/mods-enabled/mpm_wo
     && sed -i 's/\r$//' /usr/local/bin/backend-entrypoint.sh \
     && chmod +x /usr/local/bin/backend-entrypoint.sh
 
-EXPOSE 8080
+EXPOSE 80
 
 ENTRYPOINT ["/usr/local/bin/backend-entrypoint.sh"]

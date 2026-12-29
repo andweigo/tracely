@@ -50,7 +50,7 @@ export const BatchUsbReceiveModal: React.FC = () => {
         throw new Error(resolved.reason);
       }
       if (resolved.kind !== 'document_authorized') {
-        throw new Error('Scan a document routing slip QR or enter its Tracking Code.');
+        throw new Error('Scan a document routing slip QR or enter its Receive Code.');
       }
       if (resolved.sentByActor) {
         throw new Error('Senders cannot confirm receipt of their own dispatch.');
@@ -97,7 +97,7 @@ export const BatchUsbReceiveModal: React.FC = () => {
       open={batchUsbReceiveOpen}
       onClose={closeBatchUsbReceive}
       title="Batch Code Receive"
-      subtitle="Enter or paste Tracking Codes from printed routing slips to confirm multiple receipts at once"
+      subtitle="Enter or paste Receive Codes from printed routing slips to confirm multiple receipts at once"
     >
       <div
         data-testid="web-batch-usb-receive-modal"
@@ -109,7 +109,7 @@ export const BatchUsbReceiveModal: React.FC = () => {
           style={{ display: 'flex', gap: 8 }}
         >
           <input
-            aria-label="Batch Tracking Code Input"
+            aria-label="Batch Receive Code Input"
             className="input mono"
             autoFocus
             value={scanInput}
@@ -117,7 +117,7 @@ export const BatchUsbReceiveModal: React.FC = () => {
               setScanInput(e.target.value);
               if (errorMsg) setErrorMsg(null);
             }}
-            placeholder="Enter Tracking Code (e.g. TRC-2026-000142)..."
+            placeholder="Enter Receive Code (e.g. 9F4A-8B12)..."
             style={{ flex: 1 }}
           />
           <button

@@ -82,8 +82,9 @@ class RoutingTransaction extends Model
 
     public function canBeAcknowledgedBy(User $actor): bool
     {
-        return $this->isPendingForOffice($actor->office_id)
-            && $this->from_user_id !== $actor->id;
+        return $this->receipt_status === 'pending'
+            && $this->from_user_id !== $actor->id
+            && ($this->to_office_id === $actor->office_id || $this->to_user_id === $actor->id);
     }
 
     public function canBeRecalledBy(string $userId): bool

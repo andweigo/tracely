@@ -71,13 +71,22 @@ class AdminActionRecallService
         $before = is_array($history->before_state) ? $history->before_state : [];
         $after = is_array($history->after_state) ? $history->after_state : [];
 
+        $docIds = array_filter([
+            ...array_column($before['documents'] ?? [], 'id'),
+            ...array_column($before['reassigned_docs'] ?? [], 'id'),
+            ...($before['doc_ids'] ?? []),
+            $before['document']['id'] ?? null,
+        ]);
+        if ($docIds !== [] && Document::query()->whereIn('id', $docIds)->where('updated_at', '>', $history->created_at)->exists()) {
+            return ['ok' => false, 'message' => 'Some of these documents have moved since. Undoing now would break their history.'];
+        }
+
         $revertedMessage = DB::transaction(function () use ($admin, $history, $before, $after): string {
             switch ($history->action_type) {
                 case 'user.approve':
                 case 'user.reject':
                 case 'user.toggle_active':
                 case 'user.update':
-                case 'user.reset_password':
                 case 'user.archive':
                     $userId = (string) ($before['user_id'] ?? $history->target_id ?? '');
                     $target = $userId !== '' ? User::query()->find($userId) : null;
@@ -188,6 +197,7 @@ class AdminActionRecallService
                     foreach (($before['user_ids'] ?? []) as $uid) {
                         User::query()->where('id', $uid)->update(['office_id' => $before['office']['id']]);
                     }
+                    RoutingTransaction::query()->whereIn('id', $before['tx_ids'] ?? [])->update(['to_office_id' => $before['office']['id']]);
                     foreach (($before['doc_ids'] ?? []) as $did) {
                         Document::query()->where('id', $did)->update(['current_office_id' => $before['office']['id']]);
                     }

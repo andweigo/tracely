@@ -1,11 +1,13 @@
 /* eslint-env jest */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ApiConfig, isNewerAppVersion } from '../src/config/ApiConfig';
+import { ApiConfig, isNewerAppVersion, MOBILE_APP_VERSION, PRODUCTION_API_BASE_URL } from '../src/config/ApiConfig';
 import {
   ApiClient,
   ApiError,
   NO_INTERNET_ERROR_MESSAGE,
   normalizeMobileErrorMessage,
+  MAX_UPLOAD_BYTES,
+  assertUploadSize,
 } from '../src/network/ApiClient';
 import { AUTH_INPUT_LIMITS } from '../src/domain/security/AuthInputPolicy';
 import { DomainRuleError } from '../src/domain/base/DomainRuleError';
@@ -21,7 +23,7 @@ import {
   DocumentTrackingPolicy,
 } from '../src/domain/security/AccessPolicy';
 import { NativeImageSanitizer } from '../src/domain/security/ImageSanitizer';
-import { QrPayloadParser } from '../src/domain/security/QrPayload';
+import { QrPayloadParser, receiveCodeFromToken } from '../src/domain/security/QrPayload';
 import {
   buildBatchRoutingSlipsPrintHtml,
   buildRoutingSlipPrintHtml,
@@ -202,7 +204,7 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
     await freshConfig.setBaseUrl('https://doctrack.depedormin.gov.ph/api/v1');
     expect(await freshConfig.loadSavedBaseUrl()).toBe('http://127.0.0.1:8000/api/v1');
 
-    // In release builds (!__DEV__), stale dev loopback URLs saved in AsyncStorage must auto-reset to Railway production
+    // In release builds (!__DEV__), stale dev loopback URLs saved in AsyncStorage must auto-reset to the production address
     const globalWithDev = globalThis as { __DEV__?: boolean };
     const previousDev = globalWithDev.__DEV__;
     try {
@@ -210,7 +212,7 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
       globalWithDev.__DEV__ = false;
       const prodConfig = new ApiConfig();
       expect(await prodConfig.loadSavedBaseUrl()).toBe(
-        'https://backend-production-43015d9a.up.railway.app/api/v1',
+        PRODUCTION_API_BASE_URL,
       );
     } finally {
       globalWithDev.__DEV__ = previousDev;
@@ -363,7 +365,7 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
         officeCode: 'RECORDS',
         password: 'SdoTrack#2026!',
         confirmPassword: 'SdoTrack#2026!',
-      }),
+      }, '492013'),
     ).rejects.toThrow(DomainRuleError);
 
     await expect(
@@ -375,7 +377,7 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
         officeCode: 'RECORDS',
         password: 'SdoTrack#2026!',
         confirmPassword: 'SdoTrack#2026!',
-      }),
+      }, '492013'),
     ).rejects.toThrow('Full Name must be between 2 and 50 characters.');
 
     await expect(
@@ -387,7 +389,7 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
         officeCode: 'RECORDS',
         password: 'SdoTrack#2026!',
         confirmPassword: 'SdoTrack#2026!',
-      }),
+      }, '492013'),
     ).rejects.toThrow('Full Name may only contain');
 
     await expect(
@@ -399,7 +401,7 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
         officeCode: 'RECORDS',
         password: 'SdoTrack#2026!',
         confirmPassword: 'SdoTrack#2026!',
-      }),
+      }, '492013'),
     ).rejects.toThrow('Enter a valid official email address.');
 
     await expect(
@@ -411,7 +413,7 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
         officeCode: 'RECORDS',
         password: 'short',
         confirmPassword: 'short',
-      }),
+      }, '492013'),
     ).rejects.toThrow('Password must be at least 8 characters long.');
 
     await expect(
@@ -423,7 +425,7 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
         officeCode: 'RECORDS',
         password: 'A'.repeat(AUTH_INPUT_LIMITS.passwordMax + 1),
         confirmPassword: 'A'.repeat(AUTH_INPUT_LIMITS.passwordMax + 1),
-      }),
+      }, '492013'),
     ).rejects.toThrow('Password must not exceed 32 characters.');
 
     await expect(
@@ -435,8 +437,8 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
         officeCode: 'RECORDS',
         password: 'LowerUpper123',
         confirmPassword: 'LowerUpper123',
-      }),
-    ).rejects.toThrow('uppercase, lowercase, number, and symbol');
+      }, '492013'),
+    ).rejects.toThrow('Password must include a symbol');
 
     await expect(
       pendingAuthService.register({
@@ -447,7 +449,7 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
         officeCode: 'RECORDS',
         password: 'SdoTrack#2026!',
         confirmPassword: 'Different#2026!',
-      }),
+      }, '492013'),
     ).rejects.toThrow('Password confirmation does not match.');
 
     // Custom unlisted office requires full custom office name when selected
@@ -462,7 +464,7 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
         customOfficeName: '',
         password: 'SdoTrack#2026!',
         confirmPassword: 'SdoTrack#2026!',
-      }),
+      }, '492013'),
     ).rejects.toThrow('Enter the full name of your unlisted Office / Unit.');
 
     // Pending approval submission accepts an exact 8-character strong password cleanly
@@ -476,7 +478,7 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
       customOfficeName: 'Supply and Property Unit',
       password: 'Sdo#2026',
       confirmPassword: 'Sdo#2026',
-    });
+    }, '492013');
     expect(pendingOutcome.pendingApproval).toBe(true);
     expect(pendingOutcome.authSession).toBeNull();
     expect(await pendingTokenStore.getSession()).toBeNull();
@@ -497,7 +499,7 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
       customOfficeName: 'Supply and Property Unit',
       password: 'SdoTrack#2026!',
       confirmPassword: 'SdoTrack#2026!',
-    });
+    }, '492013');
     expect(activeOutcome.pendingApproval).toBe(false);
     expect(activeOutcome.authSession?.actor.fullName).toBe('Lito Pangilinan');
     expect(activeOutcome.authSession?.actor.office.code).toBe('SUPPLY');
@@ -1176,5 +1178,23 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
     expect(isNewerAppVersion('2.0.0', '1.9.9')).toBe(true);
     expect(isNewerAppVersion('1.0.5', '1.0.5')).toBe(false);
     expect(isNewerAppVersion('1.0.3', '1.0.5')).toBe(false);
+  });
+});
+
+describe('Production rules', () => {
+  it('uses one version number in the app and the Android build', () => {
+    const gradle: string = require('fs').readFileSync(`${__dirname}/../android/app/build.gradle`, 'utf8');
+    expect(gradle).toContain(`versionName "${MOBILE_APP_VERSION}"`);
+  });
+
+  it('reads and prints the same receive code as the server', () => {
+    expect(receiveCodeFromToken('9f4a8b12c0ffee00')).toBe('9F4A-8B12');
+    expect(receiveCodeFromToken('')).toBe('');
+    expect(QrPayloadParser.parse('9f4a-8b12').opaqueToken).toBe('9F4A-8B12');
+  });
+
+  it('refuses a file over the host limit', () => {
+    expect(() => assertUploadSize(MAX_UPLOAD_BYTES)).not.toThrow();
+    expect(() => assertUploadSize(MAX_UPLOAD_BYTES + 1)).toThrow(/up to 4 MB/);
   });
 });

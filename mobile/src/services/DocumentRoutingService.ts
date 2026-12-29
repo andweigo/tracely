@@ -105,7 +105,7 @@ export class DocumentRoutingService {
     if (document.latestTransaction?.canBeAcknowledgedBy(actor)) {
       throw new DomainRuleError(
         'RECEIPT_REQUIRED_BEFORE_ACCESS',
-        'Scan the routing QR code or enter the tracking code to confirm receipt before viewing this document.',
+        'Scan the routing QR code or enter the receive code to confirm receipt before viewing this document.',
       );
     }
     return this._docRepo.issuePresignedViewGrant(document.id, versionNumber);

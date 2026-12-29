@@ -2659,7 +2659,7 @@
                 @csrf
                 <button type="submit" class="btn btn-secondary btn-sm">Run Cleanup</button>
               </form>
-              <a href="{{ route('admin.system.backup') }}" class="btn btn-secondary btn-sm">Download Backup JSON</a>
+              <a href="{{ route('admin.system.backup') }}" class="btn btn-secondary btn-sm">Download all records (no files)</a>
             </div>
           </div>
 
@@ -2678,8 +2678,12 @@
               </div>
               <div class="field-group">
                 <label class="field-label" for="apk-file">APK File (.apk)</label>
-                <input id="apk-file" name="apk" type="file" accept=".apk,application/vnd.android.package-archive" class="input" required style="padding: 6px 10px;" />
+                <input id="apk-file" name="apk" type="file" accept=".apk,application/vnd.android.package-archive" class="input" style="padding: 6px 10px;" />
               </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="apk-url">Or a download link (use this on Vercel)</label>
+              <input id="apk-url" name="apk_url" type="url" class="input" maxlength="300" placeholder="https://github.com/.../tracely.apk" />
             </div>
             <div class="field-group">
               <label class="field-label" for="apk-notes">Release Notes</label>

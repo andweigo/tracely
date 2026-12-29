@@ -232,10 +232,7 @@ class DirectoryController extends Controller
         /** @var User $actor */
         $actor = $request->user();
         $items = UserNotification::query()
-            ->where(function ($query) use ($actor): void {
-                $query->where('target_user_id', $actor->id)
-                    ->orWhere('target_office_id', $actor->office_id);
-            })
+            ->where('target_user_id', $actor->id)
             ->orderByDesc('received_at')
             ->limit(100)
             ->get();
@@ -252,22 +249,16 @@ class DirectoryController extends Controller
         $actor = $request->user();
         $notification = UserNotification::query()
             ->where('id', $id)
-            ->where(function ($query) use ($actor): void {
-                $query->where('target_user_id', $actor->id)
-                    ->orWhere('target_office_id', $actor->office_id);
-            })
+            ->where('target_user_id', $actor->id)
             ->firstOrFail();
 
         if (! $notification->read) {
             $notification->update(['read' => true]);
-            $realtime->publish('notifications_read', [$actor->office_id], [$actor->id]);
+            $realtime->publish('notifications_read', [], [$actor->id]);
         }
 
         $unreadCount = UserNotification::query()
-            ->where(function ($query) use ($actor): void {
-                $query->where('target_user_id', $actor->id)
-                    ->orWhere('target_office_id', $actor->office_id);
-            })
+            ->where('target_user_id', $actor->id)
             ->where('read', false)
             ->count();
 
@@ -282,13 +273,10 @@ class DirectoryController extends Controller
         /** @var User $actor */
         $actor = $request->user();
         UserNotification::query()
-            ->where(function ($query) use ($actor): void {
-                $query->where('target_user_id', $actor->id)
-                    ->orWhere('target_office_id', $actor->office_id);
-            })
+            ->where('target_user_id', $actor->id)
             ->update(['read' => true]);
 
-        $realtime->publish('notifications_read', [$actor->office_id], [$actor->id]);
+        $realtime->publish('notifications_read', [], [$actor->id]);
 
         return response()->json([
             'ok' => true,
@@ -313,12 +301,11 @@ class DirectoryController extends Controller
             if ($log->actor_id === $actor->id || $actor->role === 'ict_admin') {
                 return true;
             }
-            if (! $log->document_id) {
-                return true;
-            }
-            $doc = $docsById->get($log->document_id);
+            $doc = $log->document_id ? $docsById->get($log->document_id) : null;
 
-            return $doc !== null && $policy->authorizeFullCustody($actor, $doc)['allowed'];
+            return $doc !== null
+                && $policy->authorizeFullCustody($actor, $doc)['allowed']
+                && ! $policy->isSealedForActor($actor, $doc);
         });
 
         return response()->json([
@@ -335,6 +322,9 @@ class DirectoryController extends Controller
         $actor = $request->user();
         $doc = Document::query()->with(['participants', 'transactions'])->findOrFail($id);
         $policy->enforceFullCustody($actor, $doc);
+        if ($policy->isSealedForActor($actor, $doc)) {
+            throw new ApiDomainException('RECEIPT_REQUIRED_BEFORE_ACCESS', 'Receive this document before viewing its history.', 403);
+        }
 
         $logs = AuditLog::query()
             ->where('document_id', $doc->id)

@@ -492,8 +492,8 @@ export const UserProfileScreen: React.FC = () => {
               />
               <Text style={styles.livePulseText}>
                 {realtimeStatus === 'live'
-                  ? `Real-Time Live Pulse Active (3s) · ${fcmConfigured ? 'FCM Push Live' : 'SSE & Push Ready'}`
-                  : `Background Sync Polling · ${fcmConfigured ? 'FCM Push Live' : 'SSE & Push Ready'}`}
+                  ? `Real-Time Live Pulse Active (3s) · ${fcmConfigured ? 'FCM Push Live' : 'Live Sync Ready'}`
+                  : `Background Sync Polling · ${fcmConfigured ? 'FCM Push Live' : 'Live Sync Ready'}`}
               </Text>
             </View>
 

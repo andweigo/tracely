@@ -4,6 +4,7 @@ import { Printer, Share2, X } from 'lucide-react-native';
 import type { Document } from '../../domain/entities/Document';
 import { ConfidentialityTier, DocumentCopyFormat } from '../../domain/enums/DomainEnums';
 import { DocumentViewerBridge } from '../../domain/security/DocumentViewerBridge';
+import { receiveCodeFromToken } from '../../domain/security/QrPayload';
 import { QrCodeGraphic } from '../components/QrCodeGraphic';
 import { SDO_COLORS, SDO_FONTS } from '../theme/tokens';
 import { formatCompactDate } from '../utils/formatters';
@@ -42,6 +43,7 @@ export const OpaqueQrModal: React.FC<OpaqueQrModalProps> = ({
   onClose,
 }) => {
   const fullPayload = `TRC-QR:DOC:${qrToken}`;
+  const receiveCode = receiveCodeFromToken(qrToken);
   const effectiveCode = trackingCode ?? doc?.trackingCode ?? 'TRC-DOC';
   const isConfidential = doc?.confidentialityTier === ConfidentialityTier.CONFIDENTIAL;
   const displayTitle = doc
@@ -72,6 +74,7 @@ export const OpaqueQrModal: React.FC<OpaqueQrModalProps> = ({
     const lines = [
       'Tracely — Official Document Routing Slip',
       `Tracking Code: ${effectiveCode}`,
+      receiveCode ? `Receive Code: ${receiveCode}` : null,
       `Document: ${displayTitle}`,
       doc?.categoryName ? `Category: ${doc.categoryName}` : null,
       doc?.originOffice ? `Origin: ${doc.originOffice.code} — ${doc.originOffice.name}` : null,
@@ -157,6 +160,14 @@ export const OpaqueQrModal: React.FC<OpaqueQrModalProps> = ({
                 <Text selectable style={styles.codeValue}>
                   {effectiveCode}
                 </Text>
+                {receiveCode ? (
+                  <>
+                    <Text style={styles.codeLabel}>RECEIVE CODE</Text>
+                    <Text selectable style={styles.codeValue}>
+                      {receiveCode}
+                    </Text>
+                  </>
+                ) : null}
                 <Text numberOfLines={2} style={styles.slipTitle}>
                   {displayTitle}
                 </Text>
@@ -211,7 +222,7 @@ export const OpaqueQrModal: React.FC<OpaqueQrModalProps> = ({
 
               <View style={styles.slipFooter}>
                 <Text style={styles.slipFooterText}>
-                  Recipient sees a sealed QR card only and must scan this QR or enter {effectiveCode} from this slip to unlock · Zero PII in QR
+                  Recipient sees a sealed QR card only and must scan this QR or enter {receiveCode || 'the receive code'} from this slip to unlock · Zero PII in QR
                 </Text>
               </View>
             </View>

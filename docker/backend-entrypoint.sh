@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PORT="${PORT:-8080}"
+PORT="${PORT:-80}"
 APP_DIR="/var/www/html/backend"
 
 echo "[tracely-backend] Configuring Apache on port ${PORT}..."
@@ -31,7 +31,7 @@ Timeout 30
 KeepAlive On
 KeepAliveTimeout 5
 MaxKeepAliveRequests 100
-LimitRequestBody 167772160
+LimitRequestBody 33554432
 LimitRequestFields 64
 LimitRequestFieldSize 8190
 LimitRequestLine 8190
@@ -44,14 +44,14 @@ LimitRequestLine 8190
     StartServers             4
     MinSpareServers          4
     MaxSpareServers          12
-    MaxRequestWorkers        80
+    MaxRequestWorkers        40
     MaxConnectionsPerChild   1000
 </IfModule>
 EOF
 
 cd "${APP_DIR}"
 
-# Ensure storage and cache directories exist (important when a Railway Volume is mounted at storage/app)
+# Ensure storage and cache directories exist (a mounted volume starts empty)
 mkdir -p \
     storage/app/private \
     storage/app/public \
@@ -64,20 +64,19 @@ mkdir -p \
 chown -R www-data:www-data storage bootstrap/cache
 chmod -R ug+rwx storage bootstrap/cache
 
-# Ensure public/storage symlink exists
-php artisan storage:link --no-interaction >/dev/null 2>&1 || true
-
 # Clear any stale cached config before running DB checks/migrations
 php artisan config:clear --no-interaction
 
 # Wait for MySQL when DB_CONNECTION=mysql
 if [ "${DB_CONNECTION:-}" = "mysql" ]; then
-    echo "[tracely-backend] Waiting for MySQL (${DB_HOST:-127.0.0.1}:${DB_PORT:-3306}/${DB_DATABASE:-railway})..."
+    echo "[tracely-backend] Waiting for MySQL (${DB_HOST:-127.0.0.1}:${DB_PORT:-3306}/${DB_DATABASE:-})..."
     MAX_TRIES=20
     TRY=1
     until php -r '
         $dsn = sprintf("mysql:host=%s;port=%s;dbname=%s", getenv("DB_HOST"), getenv("DB_PORT") ?: "3306", getenv("DB_DATABASE"));
-        new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD"), [PDO::ATTR_TIMEOUT => 3]);
+        $options = [PDO::ATTR_TIMEOUT => 3];
+        if (getenv("MYSQL_ATTR_SSL_CA")) { $options[PDO::MYSQL_ATTR_SSL_CA] = getenv("MYSQL_ATTR_SSL_CA"); }
+        new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD"), $options);
     ' >/dev/null 2>&1; do
         if [ "${TRY}" -ge "${MAX_TRIES}" ]; then
             echo "[tracely-backend] ERROR: MySQL did not become ready after ${MAX_TRIES} attempts." >&2
@@ -91,27 +90,14 @@ if [ "${DB_CONNECTION:-}" = "mysql" ]; then
 fi
 
 echo "[tracely-backend] Running database migrations..."
-php artisan migrate --force --no-interaction
+# --isolated: when several copies start together, only one changes the tables
+php artisan migrate --force --isolated --no-interaction || php artisan migrate --force --no-interaction
 
-if [ "${RUN_SEED_ON_EMPTY:-false}" = "true" ]; then
-    USER_COUNT="$(php -r '
-        require "/var/www/html/backend/vendor/autoload.php";
-        $app = require "/var/www/html/backend/bootstrap/app.php";
-        $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-        echo App\Models\User::query()->count();
-    ' 2>/dev/null || echo "1")"
+# Creates the first System Admin from ADMIN_EMAIL when there is none
+php artisan tracely:ensure-admin --no-interaction
 
-    if [ "${USER_COUNT}" = "0" ]; then
-        echo "[tracely-backend] Empty database detected; running initial DatabaseSeeder..."
-        php artisan db:seed --force --no-interaction
-    else
-        echo "[tracely-backend] Existing users detected (${USER_COUNT}); skipping seed."
-    fi
-fi
-
-echo "[tracely-backend] Caching Laravel configuration and views..."
+echo "[tracely-backend] Caching Laravel configuration..."
 php artisan config:cache --no-interaction
-php artisan view:cache --no-interaction
 
 chown -R www-data:www-data storage bootstrap/cache
 

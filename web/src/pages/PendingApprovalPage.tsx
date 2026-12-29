@@ -10,6 +10,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { AppIconBadge } from '../components/AppIconBadge';
+import { APP_DOWNLOAD_URL } from '../domain/qrPolicy';
 import { useWebApp } from '../state/WebAppContext';
 
 const AUTO_POLL_MS = 15_000;
@@ -268,7 +269,7 @@ export const PendingApprovalPage: React.FC = () => {
             <ShieldCheck size={13} /> Verify Printed QR
           </button>
           <a
-            href="/download"
+            href={APP_DOWNLOAD_URL}
             className="unlock-fallback-toggle"
             style={{ textDecoration: 'none' }}
           >

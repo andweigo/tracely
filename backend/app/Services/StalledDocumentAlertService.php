@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Document;
 use App\Models\Office;
 use App\Models\RoutingTransaction;
+use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserNotification;
 use Carbon\CarbonInterface;
@@ -17,6 +18,9 @@ class StalledDocumentAlertService
     public const DEFAULT_STALLED_HOURS = 24;
 
     public const COOLDOWN_HOURS = 12;
+
+    /** shortcut: the oldest 50 per sweep, the next sweep sends the rest; raise it if offices fall behind */
+    private const MAX_PER_SWEEP = 50;
 
     public function __construct(
         private readonly AuditLogger $audit,
@@ -62,7 +66,7 @@ class StalledDocumentAlertService
         $policy = $doc->category?->slaPolicy;
         $hasActivePolicy = $policy !== null && $policy->active;
 
-        $defaultThreshold = (int) env('DOCTRACK_STALLED_HOURS', self::DEFAULT_STALLED_HOURS);
+        $defaultThreshold = once(fn (): int => (int) SystemSetting::getValue('stalled_threshold_hours', (string) self::DEFAULT_STALLED_HOURS));
         $threshold = max(
             1,
             $thresholdHours ?? ($hasActivePolicy ? (int) $policy->stalled_alert_hours : $defaultThreshold),
@@ -307,8 +311,11 @@ class StalledDocumentAlertService
                 'currentHolder',
                 'transactions.toOffice',
                 'transactions.fromOffice',
+                'transactions.toUser',
+                'transactions.fromUser',
             ])
             ->whereNotIn('lifecycle_status', ['approved', 'archived'])
+            ->oldest('updated_at')
             ->get();
 
         $stalledCount = 0;
@@ -316,24 +323,27 @@ class StalledDocumentAlertService
         $escalationsSent = 0;
         $alertedCodes = [];
         $escalatedCodes = [];
-        $cooldownCutoff = Carbon::now()->subHours(self::COOLDOWN_HOURS);
+        $recentByDocument = UserNotification::query()
+            ->where('received_at', '>=', Carbon::now()->subHours(self::COOLDOWN_HOURS))
+            ->where(function ($q): void {
+                foreach (['Auto Stalled Document Alert', 'Admin Follow-Up Alert', 'SLA Escalation Alert'] as $prefix) {
+                    $q->orWhere('title', 'like', "{$prefix}%");
+                }
+            })
+            ->get(['id', 'document_id', 'target_office_id', 'title'])
+            ->groupBy('document_id');
 
         foreach ($documents as $doc) {
             $eval = $this->evaluate($doc, $thresholdHours);
+            $recent = $recentByDocument->get($doc->id, collect());
             if ($eval['isStalled']) {
                 $stalledCount++;
 
-                $recentlyAlerted = UserNotification::query()
-                    ->where('document_id', $doc->id)
-                    ->where('target_office_id', $eval['targetOfficeId'])
-                    ->where('received_at', '>=', $cooldownCutoff)
-                    ->where(function ($q): void {
-                        $q->where('title', 'like', 'Auto Stalled Document Alert%')
-                            ->orWhere('title', 'like', 'Admin Follow-Up Alert%');
-                    })
-                    ->exists();
+                $recentlyAlerted = $recent->contains(fn (UserNotification $n): bool => $n->document_id === $doc->id
+                    && $n->target_office_id === $eval['targetOfficeId']
+                    && ! str_starts_with($n->title, 'SLA Escalation Alert'));
 
-                if (! $recentlyAlerted) {
+                if (! $recentlyAlerted && $alertsSent < self::MAX_PER_SWEEP) {
                     $this->notifyOfficeForDocument($doc, $triggeredBy, null, true);
                     $alertsSent++;
                     $alertedCodes[] = $doc->tracking_code;
@@ -341,14 +351,11 @@ class StalledDocumentAlertService
             }
 
             if ($eval['shouldEscalate'] && $eval['escalationOfficeId']) {
-                $recentlyEscalated = UserNotification::query()
-                    ->where('document_id', $doc->id)
-                    ->where('target_office_id', $eval['escalationOfficeId'])
-                    ->where('received_at', '>=', $cooldownCutoff)
-                    ->where('title', 'like', 'SLA Escalation Alert%')
-                    ->exists();
+                $recentlyEscalated = $recent->contains(fn (UserNotification $n): bool => $n->document_id === $doc->id
+                    && $n->target_office_id === $eval['escalationOfficeId']
+                    && str_starts_with($n->title, 'SLA Escalation Alert'));
 
-                if (! $recentlyEscalated) {
+                if (! $recentlyEscalated && $escalationsSent < self::MAX_PER_SWEEP) {
                     /** @var Office|null $escOffice */
                     $escOffice = $doc->category?->slaPolicy?->escalateToOffice
                         ?? Office::query()->find($eval['escalationOfficeId']);
@@ -386,21 +393,7 @@ class StalledDocumentAlertService
 
     public function computeSlaState(Document $doc): string
     {
-        if (in_array($doc->lifecycle_status, ['approved', 'archived'], true)) {
-            return 'on_track';
-        }
-        if (! $doc->sla_due_at) {
-            return 'on_track';
-        }
-        $now = now();
-        if ($doc->sla_due_at->lessThan($now)) {
-            return 'overdue';
-        }
-        if ($doc->sla_due_at->lessThanOrEqualTo($now->copy()->addHours(12))) {
-            return 'at_risk';
-        }
-
-        return 'on_track';
+        return $doc->slaState();
     }
 
     private function formatIdleLabel(int $hours): string

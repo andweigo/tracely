@@ -2,12 +2,24 @@
 
 namespace Tests\Feature;
 
+use App\Models\DesktopPairing;
+use App\Models\DevicePushToken;
 use App\Models\Document;
+use App\Models\DocumentCategory;
+use App\Models\DocumentUnlockChallenge;
+use App\Models\DocumentVersion;
+use App\Models\RoutingTransaction;
+use App\Models\User;
+use App\Models\UserNotification;
+use App\Services\StalledDocumentAlertService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Testing\TestResponse;
+use Laravel\Sanctum\PersonalAccessToken;
 use Tests\TestCase;
 
 class DocsTrackApiTest extends TestCase
@@ -53,7 +65,7 @@ class DocsTrackApiTest extends TestCase
         return (string) $res->json('token');
     }
 
-    private function confirmByPhone(string $docId, string $phoneToken): \Illuminate\Testing\TestResponse
+    private function confirmByPhone(string $docId, string $phoneToken): TestResponse
     {
         $payload = $this->asToken($phoneToken)
             ->postJson("/api/v1/documents/{$docId}/unlock-challenge")
@@ -99,7 +111,7 @@ class DocsTrackApiTest extends TestCase
             ->assertJsonPath('data.delegate_id', 'usr-sgod-1');
 
         // Self-registration enters pending approval queue and cannot log in until approved
-        $this->postJson('/api/v1/auth/register', [
+        $this->register([
             'full_name' => 'Ana Clara Dizon',
             'employee_id' => 'TRC-9910',
             'email' => 'ana.dizon@tracely.app',
@@ -466,7 +478,7 @@ class DocsTrackApiTest extends TestCase
 
         // 3. Even if another user in the SAME office is targeted (internal office dispatch),
         // the sender STILL cannot receive their own pending transfer
-        \App\Models\User::query()->where('id', 'usr-budget-2')->update(['availability' => 'available']);
+        User::query()->where('id', 'usr-budget-2')->update(['availability' => 'available']);
         $internalCreated = $this->asToken($budgetHeadToken)
             ->postJson('/api/v1/documents/hard-copy', [
                 'title' => 'Same Office Colleague Dispatch',
@@ -512,7 +524,7 @@ class DocsTrackApiTest extends TestCase
     public function test_admin_account_approval_queue_enforces_roles_and_unlocks_login(): void
     {
         // Register two new pending SDO accounts
-        $this->postJson('/api/v1/auth/register', [
+        $this->register([
             'full_name' => 'Clarissa Mendoza',
             'employee_id' => 'TRC-9101',
             'email' => 'clarissa.mendoza@tracely.app',
@@ -521,7 +533,7 @@ class DocsTrackApiTest extends TestCase
             'password' => 'Clarissa@2026!',
         ])->assertCreated()->assertJsonPath('pending_approval', true);
 
-        $this->postJson('/api/v1/auth/register', [
+        $this->register([
             'full_name' => 'Reject Candidate',
             'employee_id' => 'TRC-9102',
             'email' => 'reject.candidate@tracely.app',
@@ -938,8 +950,7 @@ class DocsTrackApiTest extends TestCase
 
         $this->get('/admin')
             ->assertOk()
-            ->assertSee('Operations Overview')
-            ->assertSee('Division Office Load')
+            ->assertSee('id="topbar-title"', false)
             ->assertSee('Arvin Soriano')
             ->assertSee('images/tracely-logo.png');
 
@@ -1016,13 +1027,13 @@ class DocsTrackApiTest extends TestCase
         ]);
 
         // 6a. Deleting both an unused category AND an in-use category (with document reassignment) works cleanly
-        $execCategory = \App\Models\DocumentCategory::query()->where('code', 'EXEC')->firstOrFail();
+        $execCategory = DocumentCategory::query()->where('code', 'EXEC')->firstOrFail();
         $this->delete("/admin/categories/{$execCategory->id}")
             ->assertRedirect('/admin?section=categories');
         $this->assertDatabaseMissing('document_categories', ['id' => $execCategory->id]);
 
-        $inUseCat = \App\Models\DocumentCategory::query()->where('id', 'cat-1')->firstOrFail();
-        $replacementCat = \App\Models\DocumentCategory::query()->where('id', '!=', $inUseCat->id)->firstOrFail();
+        $inUseCat = DocumentCategory::query()->where('id', 'cat-1')->firstOrFail();
+        $replacementCat = DocumentCategory::query()->where('id', '!=', $inUseCat->id)->firstOrFail();
         $affectedDocIds = Document::query()->where('category_id', $inUseCat->id)->pluck('id')->all();
         $this->assertNotEmpty($affectedDocIds);
 
@@ -1100,7 +1111,7 @@ class DocsTrackApiTest extends TestCase
             'title' => 'Auto Stalled Document Alert · TRC-2026-••••••',
         ]);
 
-        $autoAlertsBeforeSecondSweep = \App\Models\UserNotification::query()
+        $autoAlertsBeforeSecondSweep = UserNotification::query()
             ->where('document_id', $stalledDoc->id)
             ->where('title', 'Auto Stalled Document Alert · TRC-2026-••••••')
             ->count();
@@ -1110,7 +1121,7 @@ class DocsTrackApiTest extends TestCase
             'return_section' => 'custody',
         ])->assertRedirect('/admin?section=custody');
 
-        $autoAlertsAfterSecondSweep = \App\Models\UserNotification::query()
+        $autoAlertsAfterSecondSweep = UserNotification::query()
             ->where('document_id', $stalledDoc->id)
             ->where('title', 'Auto Stalled Document Alert · TRC-2026-••••••')
             ->count();
@@ -1170,7 +1181,7 @@ class DocsTrackApiTest extends TestCase
         $this->assertLessThanOrEqual(13, $hoursUntilDue);
 
         // Age the document past 14h (via query builder so Eloquent doesn't reset updated_at) and run sweep -> triggers BOTH stalled office alert AND OSDS escalation!
-        \Illuminate\Support\Facades\DB::table('documents')
+        DB::table('documents')
             ->where('id', $policyDoc->id)
             ->update([
                 'created_at' => now()->subHours(15),
@@ -1196,7 +1207,7 @@ class DocsTrackApiTest extends TestCase
             ->assertSee('Budget Chrome Desk')
             ->assertSee('Android Field Scanner');
 
-        $budgetPat = \Laravel\Sanctum\PersonalAccessToken::query()
+        $budgetPat = PersonalAccessToken::query()
             ->where('tokenable_id', 'usr-budget-1')
             ->latest('id')
             ->firstOrFail();
@@ -1254,12 +1265,9 @@ class DocsTrackApiTest extends TestCase
                 'current_holder_id' => 'usr-acct-1',
                 'current_office_id' => 'off-acct',
             ]);
-            $this->assertDatabaseHas('routing_transactions', [
-                'document_id' => $movedId,
-                'from_user_id' => 'usr-budget-1',
-                'to_user_id' => 'usr-acct-1',
-                'remarks' => 'Admin Custody Reassignment: Officer on unplanned medical leave',
-            ]);
+            $lastMove = RoutingTransaction::query()->where('document_id', $movedId)->orderByDesc('sent_at')->first();
+            $this->assertSame('usr-acct-1', $lastMove->to_user_id);
+            $this->assertStringContainsString('Admin Custody Reassignment: Officer on unplanned medical leave', $lastMove->remarks);
         }
 
         // 4. File Integrity & Storage Health Verifier (SHA-256 + Disk Audit)
@@ -1272,9 +1280,9 @@ class DocsTrackApiTest extends TestCase
         ]);
 
         // Tamper with one file on disk and verify mismatch is caught!
-        $sampleVersion = \App\Models\DocumentVersion::query()->firstOrFail();
-        $originalBytes = \Illuminate\Support\Facades\Storage::disk('local')->get($sampleVersion->storage_key);
-        \Illuminate\Support\Facades\Storage::disk('local')->put($sampleVersion->storage_key, $originalBytes.'TAMPERED');
+        $sampleVersion = DocumentVersion::query()->firstOrFail();
+        $originalBytes = Storage::disk('local')->get($sampleVersion->storage_key);
+        Storage::disk('local')->put($sampleVersion->storage_key, $originalBytes.'TAMPERED');
 
         $this->post('/admin/integrity/verify')
             ->assertRedirect('/admin?section=integrity')
@@ -1285,10 +1293,10 @@ class DocsTrackApiTest extends TestCase
             ->assertSee('SHA-256 Mismatch');
 
         // Restore original bytes so local storage remains pristine
-        \Illuminate\Support\Facades\Storage::disk('local')->put($sampleVersion->storage_key, $originalBytes);
+        Storage::disk('local')->put($sampleVersion->storage_key, $originalBytes);
 
         // 5. Real-Time Delivery & Push Diagnostics (SSE / Pulse / FCM Health)
-        $pushToken = \App\Models\DevicePushToken::query()->create([
+        $pushToken = DevicePushToken::query()->create([
             'id' => 'dpt-test-1',
             'user_id' => 'usr-sgod-1',
             'platform' => 'android',
@@ -1317,7 +1325,7 @@ class DocsTrackApiTest extends TestCase
         // 6. Printable Executive SLA & Bottleneck Report
         $this->get('/admin/reports/executive-sla?month=all')
             ->assertOk()
-            ->assertSee('Executive Document SLA')
+            ->assertSee('Document Turnaround')
             ->assertSee('Tracely Governance Console')
             ->assertSee('Office Throughput')
             ->assertSee('Executive Director');
@@ -1402,19 +1410,18 @@ class DocsTrackApiTest extends TestCase
         $this->assertStringNotContainsString('QR-Gated Division Memorandum', (string) $notifRes->json('data.0.content'));
         $this->assertStringNotContainsString($trackingCode, (string) $notifRes->json('data.0.content'));
 
-        // Scanning/entering the sender's QR payload or tracking code verifies and returns verification_code
+        // The tracking number alone opens nothing; the receive code printed on the slip does
         $this->asToken($sgodToken)
             ->postJson('/api/v1/qr/resolve-document', ['token' => strtolower($trackingCode)])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'QR_VERIFICATION_REQUIRED');
+
+        $this->asToken($sgodToken)
+            ->getJson('/api/v1/qr/document/'.substr($qrToken, 0, 4).'-'.substr($qrToken, 4, 4))
             ->assertOk()
             ->assertJsonPath('data.id', $docId)
             ->assertJsonPath('pending_for_actor_office', true)
             ->assertJsonPath('verification_code', $qrToken);
-
-        $this->asToken($sgodToken)
-            ->getJson('/api/v1/qr/document/'.urlencode($trackingCode))
-            ->assertOk()
-            ->assertJsonPath('data.id', $docId)
-            ->assertJsonPath('pending_for_actor_office', true);
 
         $this->asToken($sgodToken)
             ->postJson('/api/v1/qr/resolve-document', ['token' => $qrToken])
@@ -1645,14 +1652,14 @@ class DocsTrackApiTest extends TestCase
             ->assertCreated()
             ->json('data');
         $confDoc = Document::query()->findOrFail($confCreated['id']);
-        $stalledSvc = app(\App\Services\StalledDocumentAlertService::class);
+        $stalledSvc = app(StalledDocumentAlertService::class);
         $alertRes = $stalledSvc->notifyOfficeForDocument($confDoc, null, null, true);
         $this->assertStringNotContainsString($confDoc->title, $alertRes['notification']->content);
         $this->assertStringNotContainsString($confDoc->tracking_code, $alertRes['notification']->title);
         $this->assertStringContainsString('••••••', $alertRes['notification']->title);
 
         // 2. Scheduled ephemeral pruning removes expired unlock challenges, desktop pairings, and reset codes
-        \App\Models\DocumentUnlockChallenge::query()->create([
+        DocumentUnlockChallenge::query()->create([
             'id' => 'chl-expired-test',
             'token' => 'expiredtoken1234567890abcdef1234',
             'short_code' => 'ZZZ999',
@@ -1661,7 +1668,7 @@ class DocsTrackApiTest extends TestCase
             'office_id' => 'off-budget',
             'expires_at' => now()->subDays(2),
         ]);
-        \App\Models\DesktopPairing::query()->create([
+        DesktopPairing::query()->create([
             'pair_token' => 'pair-expired-test-999',
             'owner_user_id' => 'usr-budget-1',
             'draft_label' => 'Old draft',
@@ -1865,7 +1872,7 @@ class DocsTrackApiTest extends TestCase
             ->assertCreated()
             ->json();
 
-        \App\Models\DocumentUnlockChallenge::query()
+        DocumentUnlockChallenge::query()
             ->where('id', $doc2First['challenge_id'])
             ->update(['expires_at' => now()->subSeconds(5)]);
 
@@ -1879,7 +1886,7 @@ class DocsTrackApiTest extends TestCase
         $this->assertNotSame($doc2First['token'], $doc2Fresh['token']);
 
         // 5. Registration returns crystal-clear specific password error messages
-        $this->postJson('/api/v1/auth/register', [
+        $this->register([
             'full_name' => 'Clear Error Test',
             'employee_id' => 'TRC-9911',
             'email' => 'clear.error@tracely.app',
@@ -1891,7 +1898,7 @@ class DocsTrackApiTest extends TestCase
             ->assertJsonPath('code', 'WEAK_PASSWORD')
             ->assertJsonFragment(['message' => 'Password must include an uppercase letter (A–Z).']);
 
-        $this->postJson('/api/v1/auth/register', [
+        $this->register([
             'full_name' => 'Clear Error Test',
             'employee_id' => 'TRC-9912',
             'email' => 'clear.weak@tracely.app',

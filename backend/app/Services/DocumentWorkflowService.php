@@ -10,13 +10,14 @@ use App\Models\DocumentUnlockChallenge;
 use App\Models\DocumentVersion;
 use App\Models\ExternalMilestone;
 use App\Models\RoutingTransaction;
+use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserNotification;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -119,7 +120,7 @@ class DocumentWorkflowService
         $storageKey = "docs/{$docId}/v1.{$ext}";
         Storage::disk('local')->putFileAs("docs/{$docId}", $file, "v1.{$ext}");
 
-        return DB::transaction(function () use ($actor, $input, $category, $recipient, $file, $sha256, $docId, $storageKey, $resolvedFileName, $deviceLabel): Document {
+        return $this->withTrackingCodeLock(function () use ($actor, $input, $category, $recipient, $file, $sha256, $docId, $storageKey, $resolvedFileName, $deviceLabel): Document {
             $actor->loadMissing('office');
             $now = now();
             $trackingCode = $this->nextTrackingCode();
@@ -234,7 +235,7 @@ class DocumentWorkflowService
             );
         }
 
-        return DB::transaction(function () use ($actor, $input, $category, $recipient, $deviceLabel): Document {
+        return $this->withTrackingCodeLock(function () use ($actor, $input, $category, $recipient, $deviceLabel): Document {
             $actor->loadMissing('office');
             $now = now();
             $docId = 'doc-'.Str::uuid()->toString();
@@ -615,7 +616,7 @@ class DocumentWorkflowService
 
         $latest = $doc->latestTransaction();
         if ($latest && $latest->receipt_status === 'pending') {
-            if ($latest->isPendingForOffice($actor->office_id)) {
+            if ($latest->canBeAcknowledgedBy($actor)) {
                 throw new ApiDomainException(
                     'ACCEPT_BEFORE_FORWARD',
                     'Confirm digital receipt of this incoming document before forwarding it onward.',
@@ -626,6 +627,8 @@ class DocumentWorkflowService
                 'Document is currently in transit awaiting recipient acknowledgment.',
             );
         }
+
+        $this->assertHoldsDocument($actor, $doc);
 
         $recipient = $this->resolveRecipient($recipientUserId, $routeToDelegateIfOnLeave);
         if ($recipient->id === $actor->id) {
@@ -741,10 +744,10 @@ class DocumentWorkflowService
             );
         }
 
-        if ($doc->current_office_id !== $actor->office_id) {
+        if ($doc->current_office_id !== $actor->office_id || $doc->origin_office_id !== $actor->office_id) {
             throw new ApiDomainException(
                 'CUSTODY_REQUIRED',
-                'Only the current holding office can edit document details after recall or return.',
+                'Only the office that created this document can edit its details, and only while it holds it.',
                 403,
             );
         }
@@ -773,7 +776,14 @@ class DocumentWorkflowService
                 : null;
         }
 
-        return DB::transaction(function () use ($actor, $doc, $updates, $deviceLabel): Document {
+        $changes = [];
+        foreach ($updates as $field => $value) {
+            if ((string) $doc->{$field} !== (string) $value) {
+                $changes[] = str_replace('_', ' ', $field).": \"{$doc->{$field}}\" to \"{$value}\"";
+            }
+        }
+
+        return DB::transaction(function () use ($actor, $doc, $updates, $changes, $deviceLabel): Document {
             if ($updates !== []) {
                 $doc->update($updates);
             }
@@ -783,7 +793,7 @@ class DocumentWorkflowService
                 'document_updated',
                 $doc->id,
                 $doc->tracking_code,
-                "Updated recalled/held document details for {$doc->tracking_code} (\"{$doc->title}\")",
+                "Updated {$doc->tracking_code}: ".($changes === [] ? 'no changes' : implode('; ', $changes)),
                 $deviceLabel,
             );
 
@@ -890,6 +900,14 @@ class DocumentWorkflowService
             );
         }
 
+        if (in_array($doc->lifecycle_status, ['approved', 'archived'], true)) {
+            throw new ApiDomainException(
+                'DOCUMENT_ALREADY_FINALIZED',
+                'This document is already finished and can no longer be returned for revision.',
+            );
+        }
+        $this->assertHoldsDocument($actor, $doc);
+
         $cleanRemarks = trim($remarks);
         if ($cleanRemarks === '') {
             throw new ApiDomainException('EMPTY_REMARKS', 'Revision remarks must not be empty.');
@@ -899,28 +917,20 @@ class DocumentWorkflowService
             $actor->loadMissing('office');
             $now = now();
 
-            $latest = $doc->latestTransaction();
-            if ($latest && $latest->receipt_status === 'pending') {
-                $latest->update([
-                    'receipt_status' => 'returned_for_revision',
-                    'remarks' => $cleanRemarks,
-                ]);
-            } else {
-                // Already received: add its own history row so the return and its reason show in the timeline.
-                RoutingTransaction::query()->create([
-                    'id' => 'tx-'.Str::uuid()->toString(),
-                    'document_id' => $doc->id,
-                    'from_user_id' => $actor->id,
-                    'from_office_id' => $actor->office_id,
-                    'to_user_id' => $doc->origin_user_id,
-                    'to_office_id' => $doc->origin_office_id,
-                    'routing_scope' => $actor->office_id === $doc->origin_office_id ? 'internal_office' : 'inter_office',
-                    'receipt_status' => 'returned_for_revision',
-                    'remarks' => $cleanRemarks,
-                    'is_internal_only' => false,
-                    'sent_at' => $now,
-                ]);
-            }
+            // Add its own history row so the return and its reason show in the timeline.
+            RoutingTransaction::query()->create([
+                'id' => 'tx-'.Str::uuid()->toString(),
+                'document_id' => $doc->id,
+                'from_user_id' => $actor->id,
+                'from_office_id' => $actor->office_id,
+                'to_user_id' => $doc->origin_user_id,
+                'to_office_id' => $doc->origin_office_id,
+                'routing_scope' => $actor->office_id === $doc->origin_office_id ? 'internal_office' : 'inter_office',
+                'receipt_status' => 'returned_for_revision',
+                'remarks' => $cleanRemarks,
+                'is_internal_only' => false,
+                'sent_at' => $now,
+            ]);
 
             $doc->update([
                 'lifecycle_status' => 'returned_for_revision',
@@ -1050,8 +1060,9 @@ class DocumentWorkflowService
         $nextVersionNumber = ((int) $doc->versions->max('version_number')) + 1;
         $ext = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'bin');
         $resolvedFileName = $this->resolveStoredFileName($file, $customFileName, "v{$nextVersionNumber}.{$ext}");
-        $storageKey = "docs/{$doc->id}/v{$nextVersionNumber}.{$ext}";
-        Storage::disk('local')->putFileAs("docs/{$doc->id}", $file, "v{$nextVersionNumber}.{$ext}");
+        $storedName = "v{$nextVersionNumber}-".Str::lower(Str::random(12)).".{$ext}";
+        $storageKey = "docs/{$doc->id}/{$storedName}";
+        Storage::disk('local')->putFileAs("docs/{$doc->id}", $file, $storedName);
 
         return DB::transaction(function () use ($actor, $doc, $file, $sha256, $nextVersionNumber, $storageKey, $resolvedFileName, $revisionNote, $hasExistingVersions, $resolvedChangeType, $changeLabel, $deviceLabel): Document {
             $actor->loadMissing('office');
@@ -1181,7 +1192,7 @@ class DocumentWorkflowService
 
             $doc->update([
                 'lifecycle_status' => $targetStatus,
-                'current_holder_id' => $actor->id,
+                'current_holder_id' => $doc->current_office_id === $actor->office_id ? $actor->id : $doc->current_holder_id,
             ]);
             $doc->participants()->syncWithoutDetaching([$actor->id]);
 
@@ -1443,25 +1454,36 @@ class DocumentWorkflowService
             'occurred_at' => $now,
         ]);
 
-            $this->notifyRecipient(
-                $recipient->id,
-                $recipient->office_id,
-                $doc->id,
-                "Sealed QR Incoming · From {$actor->office->code}",
-                "{$actor->office->code} ({$actor->full_name}) sent a sealed document. ".($doc->copy_format === 'digital' ? 'Open it on your computer and confirm with your phone.' : "Scan the paper's routing QR to receive it."),
-                'New sealed QR transfer waiting to be scanned in Tracely.',
-                "Sealed transfer from {$actor->office->code} · ".($doc->copy_format === 'digital' ? 'Confirm with your phone' : 'Scan the routing QR'),
-                $now,
-            );
+        $this->notifyRecipient(
+            $recipient->id,
+            $recipient->office_id,
+            $doc->id,
+            "Sealed QR Incoming · From {$actor->office->code}",
+            "{$actor->office->code} ({$actor->full_name}) sent a sealed document. ".($doc->copy_format === 'digital' ? 'Open it on your computer and confirm with your phone.' : "Scan the paper's routing QR to receive it."),
+            'New sealed QR transfer waiting to be scanned in Tracely.',
+            "Sealed transfer from {$actor->office->code} · ".($doc->copy_format === 'digital' ? 'Confirm with your phone' : 'Scan the routing QR'),
+            $now,
+        );
 
-            $this->realtime->publish(
-                'document_dispatched',
-                [$actor->office_id, $recipient->office_id],
-                [$actor->id, $recipient->id],
-                $doc->id,
-            );
+        $this->realtime->publish(
+            'document_dispatched',
+            [$actor->office_id, $recipient->office_id],
+            [$actor->id, $recipient->id],
+            $doc->id,
+        );
 
-            return $tx;
+        return $tx;
+    }
+
+    private function assertHoldsDocument(User $actor, Document $doc): void
+    {
+        if ($doc->current_office_id !== $actor->office_id) {
+            throw new ApiDomainException(
+                'CUSTODY_REQUIRED',
+                'Only the office that holds this document now can do that.',
+                403,
+            );
+        }
     }
 
     private function phoneConfirmationRequired(): ApiDomainException
@@ -1485,20 +1507,15 @@ class DocumentWorkflowService
         if ($clean === '') {
             throw new ApiDomainException(
                 'QR_VERIFICATION_REQUIRED',
-                'Scan the sender\'s routing QR code or enter the code from the routing slip to unlock and confirm receipt.',
+                'Scan the QR on the routing slip, or type the receive code printed under it.',
                 422,
             );
         }
 
-        $matchesQrToken = $doc->qr_token !== ''
-            && hash_equals(strtolower($doc->qr_token), strtolower($clean));
-        $matchesTrackingCode = $doc->tracking_code !== ''
-            && hash_equals(strtoupper($doc->tracking_code), strtoupper($clean));
-
-        if (! $matchesQrToken && ! $matchesTrackingCode) {
+        if (! $doc->matchesSlipCode($clean)) {
             throw new ApiDomainException(
                 'QR_VERIFICATION_MISMATCH',
-                'The scanned QR code or tracking code does not match this pending document transfer.',
+                'That code does not match this document. Scan the QR or type the receive code printed on its slip.',
                 422,
             );
         }
@@ -1536,6 +1553,12 @@ class DocumentWorkflowService
         );
     }
 
+    /** Two people sending at once would otherwise pick the same next number and one save would fail. */
+    private function withTrackingCodeLock(\Closure $save): Document
+    {
+        return Cache::lock('tracking-code', 15)->block(10, fn (): Document => DB::transaction($save));
+    }
+
     private function nextTrackingCode(): string
     {
         $year = now()->format('Y');
@@ -1569,7 +1592,7 @@ class DocumentWorkflowService
         $hours = match ($tier) {
             'confidential' => 24,
             'restricted' => 36,
-            default => 48,
+            default => max(1, (int) SystemSetting::getValue('default_sla_hours', '48')),
         };
 
         return now()->addHours($hours);

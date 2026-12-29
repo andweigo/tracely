@@ -65,7 +65,12 @@ return [
     |
     */
 
-    'timezone' => 'UTC',
+    'timezone' => env('APP_TIMEZONE', 'Asia/Manila'),
+
+    // Vercel refuses requests over 4.5 MB, so set MAX_UPLOAD_KB=4096 there.
+    'cron_secret' => env('CRON_SECRET'),
+    'admin_email' => env('ADMIN_EMAIL'),
+    'max_upload_kb' => (int) env('MAX_UPLOAD_KB', 25600),
 
     /*
     |--------------------------------------------------------------------------

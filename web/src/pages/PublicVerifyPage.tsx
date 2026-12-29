@@ -86,11 +86,11 @@ export const PublicVerifyPage: React.FC = () => {
           style={{ display: 'flex', gap: 8 }}
         >
           <input
-            aria-label="Verification Code or Tracking Code"
+            aria-label="Verification Code"
             className="input mono"
             value={tokenInput}
             onChange={(e) => setTokenInput(e.target.value)}
-            placeholder="TRC-2026-000142 or TRC-QR:VERIFY:..."
+            placeholder="TRC-QR:VERIFY:..."
             style={{ flex: 1 }}
           />
           <button
@@ -155,7 +155,7 @@ export const PublicVerifyPage: React.FC = () => {
         ) : (
           <div className="card-soft" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 12, color: 'var(--text-secondary)' }}>
             <ShieldCheck size={16} color="var(--navy)" style={{ flexShrink: 0, marginTop: 1 }} />
-            <span>Enter a tracking code or scan a printed QR to verify a document.</span>
+            <span>Scan the QR on a printed transmittal, or paste its text here, to verify a document.</span>
           </div>
         )}
       </div>

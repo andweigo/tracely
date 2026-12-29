@@ -5,11 +5,13 @@ namespace App\Http\Controllers\Api\V1;
 use App\Exceptions\ApiDomainException;
 use App\Http\Controllers\Controller;
 use App\Models\Office;
-use App\Models\PasswordResetCode;
+use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\EmailOtp;
 use App\Services\RealtimeEventHub;
 use App\Support\DtoSerializer;
+use App\Support\PasswordPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -21,7 +23,9 @@ class AuthController extends Controller
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly RealtimeEventHub $realtime,
+        private readonly EmailOtp $otp,
     ) {}
+
     public function login(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -91,6 +95,28 @@ class AuthController extends Controller
         ]);
     }
 
+    /** Step 1 of sign-up: email a code to prove the address is real and theirs. */
+    public function sendRegistrationCode(Request $request): JsonResponse
+    {
+        $validated = $request->validate(['email' => ['required', 'email', 'max:64']]);
+        $email = strtolower(trim($validated['email']));
+
+        if (SystemSetting::getBool('registration_paused')) {
+            throw new ApiDomainException('REGISTRATION_PAUSED', 'New account registration is currently paused by your administrator.', 403);
+        }
+        if (User::query()->whereRaw('LOWER(email) = ?', [$email])->exists()) {
+            throw new ApiDomainException('DUPLICATE_EMAIL', 'Email address is already registered.');
+        }
+
+        $this->otp->throttle('register', $email);
+        $devCode = $this->otp->send('register', $email);
+
+        return response()->json([
+            'message' => "We sent a 6-digit code to {$email}.",
+            'expires_in_minutes' => EmailOtp::MINUTES,
+        ] + ($devCode !== null ? ['dev_code' => $devCode] : []));
+    }
+
     public function register(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -101,13 +127,14 @@ class AuthController extends Controller
             'office_code' => ['required', 'string', 'min:2', 'max:12', 'regex:/^[A-Za-z0-9_-]+$/'],
             'custom_office_name' => ['nullable', 'string', 'min:3', 'max:50'],
             'password' => ['required', 'string', 'min:8', 'max:32'],
+            'email_code' => ['required', 'string', 'max:12'],
             'device_name' => ['nullable', 'string', 'max:120'],
         ]);
 
         $this->assertStrongPassword($validated['password']);
 
         $employeeId = strtoupper(trim($validated['employee_id']));
-        if (\App\Models\SystemSetting::getBool('registration_paused', false)) {
+        if (SystemSetting::getBool('registration_paused', false)) {
             throw new ApiDomainException(
                 'REGISTRATION_PAUSED',
                 'New account registration is currently paused by your administrator.',
@@ -131,6 +158,11 @@ class AuthController extends Controller
             if ($customName === '') {
                 throw new ApiDomainException('INVALID_OFFICE', 'Selected office was not found.');
             }
+        }
+
+        $this->otp->verify('register', $email, $validated['email_code']);
+
+        if (! $office) {
             $office = Office::query()->create([
                 'id' => 'off-'.Str::slug($officeCode).'-'.Str::lower(Str::random(4)),
                 'code' => $officeCode,
@@ -150,6 +182,7 @@ class AuthController extends Controller
             'availability' => 'available',
             'active' => false,
             'approval_status' => 'pending',
+            'email_verified_at' => now(),
             'password' => $validated['password'],
         ]);
         $createdUser->setRelation('office', $office);
@@ -437,6 +470,7 @@ class AuthController extends Controller
             'password' => $newPassword,
             'must_change_password' => false,
         ]);
+        $user->tokens()->where('id', '!=', $user->currentAccessToken()?->id)->delete();
 
         return response()->json([
             'message' => 'Password updated successfully.',
@@ -459,27 +493,11 @@ class AuthController extends Controller
             ->orWhereRaw('LOWER(email) = ?', [$lower])
             ->first();
 
+        $this->otp->throttle('reset', $identifier);
         $devCode = null;
 
         if ($user && $user->active && ($user->approval_status ?? 'approved') === 'approved') {
-            PasswordResetCode::query()
-                ->where('user_id', $user->id)
-                ->whereNull('used_at')
-                ->delete();
-
-            $alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-            $raw6 = '';
-            for ($i = 0; $i < 6; $i++) {
-                $raw6 .= $alphabet[random_int(0, strlen($alphabet) - 1)];
-            }
-            $formatted = substr($raw6, 0, 3).'-'.substr($raw6, 3);
-
-            PasswordResetCode::query()->create([
-                'id' => 'prc-'.Str::uuid()->toString(),
-                'user_id' => $user->id,
-                'code_hash' => Hash::make($raw6),
-                'expires_at' => now()->addMinutes(15),
-            ]);
+            $devCode = $this->otp->send('reset', $user->email);
 
             $this->audit->record(
                 $user,
@@ -488,15 +506,11 @@ class AuthController extends Controller
                 null,
                 "Password reset code issued for {$user->full_name} ({$user->employee_id}).",
             );
-
-            if (app()->environment(['local', 'testing'])) {
-                $devCode = $formatted;
-            }
         }
 
         $payload = [
-            'message' => 'If an active Tracely account matches that Employee ID or email, a 15-minute reset code has been issued.',
-            'expires_in_minutes' => 15,
+            'message' => 'If an active Tracely account matches that Employee ID or email, we sent a 6-digit code to its email.',
+            'expires_in_minutes' => EmailOtp::MINUTES,
         ];
         if ($devCode !== null) {
             $payload['dev_reset_code'] = $devCode;
@@ -516,7 +530,6 @@ class AuthController extends Controller
         $identifier = trim($validated['identifier']);
         $upper = strtoupper($identifier);
         $lower = strtolower($identifier);
-        $cleanCode = strtoupper(str_replace('-', '', trim($validated['reset_code'])));
 
         $user = User::query()
             ->whereRaw('UPPER(employee_id) = ?', [$upper])
@@ -524,23 +537,12 @@ class AuthController extends Controller
             ->first();
 
         if (! $user || ! $user->active || ($user->approval_status ?? 'approved') !== 'approved') {
-            throw new ApiDomainException('INVALID_RESET_CODE', 'Invalid or expired reset code.', 422);
-        }
-
-        /** @var PasswordResetCode|null $record */
-        $record = PasswordResetCode::query()
-            ->where('user_id', $user->id)
-            ->whereNull('used_at')
-            ->orderByDesc('created_at')
-            ->first();
-
-        if (! $record || $record->expires_at->isPast() || ! Hash::check($cleanCode, $record->code_hash)) {
-            throw new ApiDomainException('INVALID_RESET_CODE', 'Invalid or expired reset code.', 422);
+            throw new ApiDomainException('INVALID_CODE', 'That code is wrong or has expired. Check the newest email, or ask for a new code.', 422);
         }
 
         $this->assertStrongPassword($validated['new_password']);
+        $this->otp->verify('reset', $user->email, $validated['reset_code']);
 
-        $record->update(['used_at' => now()]);
         $user->update([
             'password' => $validated['new_password'],
             'must_change_password' => false,
@@ -719,7 +721,7 @@ class AuthController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        $this->assertCanManageApprovals($actor);
+        $this->assertSystemAdmin($actor);
 
         $validated = $request->validate([
             'full_name' => ['required', 'string', 'min:2', 'max:50'],
@@ -762,6 +764,7 @@ class AuthController extends Controller
             'active' => true,
             'approval_status' => 'approved',
             'email_verified_at' => now(),
+            'must_change_password' => true,
             'password' => $validated['password'],
         ]);
 
@@ -785,7 +788,7 @@ class AuthController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        $this->assertCanManageApprovals($actor);
+        $this->assertSystemAdmin($actor);
 
         $validated = $request->validate([
             'full_name' => ['sometimes', 'string', 'min:2', 'max:50'],
@@ -975,6 +978,13 @@ class AuthController extends Controller
         return response()->json(['data' => DtoSerializer::office($office->fresh())]);
     }
 
+    private function assertSystemAdmin(User $actor): void
+    {
+        if ($actor->role !== 'ict_admin') {
+            throw new ApiDomainException('FORBIDDEN_ADMIN_ROLE', 'Only a System Admin can create accounts, change roles or reset passwords.', 403);
+        }
+    }
+
     private function assertCanManageApprovals(User $actor): void
     {
         if (in_array($actor->role, ['ict_admin', 'records_officer'], true)) {
@@ -995,66 +1005,9 @@ class AuthController extends Controller
 
     private function assertStrongPassword(string $password): void
     {
-        $length = strlen($password);
-        if ($length === 0) {
-            throw new ApiDomainException('WEAK_PASSWORD', 'Password is required.');
-        }
-        if ($length < 8) {
-            throw new ApiDomainException(
-                'WEAK_PASSWORD',
-                "Password is too short — use at least 8 characters (currently {$length}).",
-            );
-        }
-        if ($length > 32) {
-            throw new ApiDomainException(
-                'WEAK_PASSWORD',
-                "Password is too long — use at most 32 characters (currently {$length}).",
-            );
-        }
-        if (trim($password) !== $password) {
-            throw new ApiDomainException(
-                'WEAK_PASSWORD',
-                'Password cannot start or end with spaces.',
-            );
-        }
-        if (preg_match('/[\x00-\x1F\x7F]/', $password)) {
-            throw new ApiDomainException(
-                'WEAK_PASSWORD',
-                'Password contains unsupported control characters.',
-            );
-        }
-
-        $missing = [];
-        if (! preg_match('/[A-Z]/', $password)) {
-            $missing[] = 'an uppercase letter (A–Z)';
-        }
-        if (! preg_match('/[a-z]/', $password)) {
-            $missing[] = 'a lowercase letter (a–z)';
-        }
-        if (! preg_match('/[0-9]/', $password)) {
-            $missing[] = 'a number (0–9)';
-        }
-        if (! preg_match('/[^A-Za-z0-9\s]/', $password)) {
-            $missing[] = 'a symbol (e.g. !@#$%)';
-        }
-        if ($missing !== []) {
-            $list = count($missing) === 1
-                ? $missing[0]
-                : implode(', ', array_slice($missing, 0, -1)).' and '.end($missing);
-            throw new ApiDomainException(
-                'WEAK_PASSWORD',
-                "Password must include {$list}.",
-            );
-        }
-
-        $lower = strtolower($password);
-        foreach (['password', '123456', 'qwerty', 'admin123', 'letmein', 'tracely123'] as $weak) {
-            if (str_contains($lower, $weak)) {
-                throw new ApiDomainException(
-                    'WEAK_PASSWORD',
-                    "Password cannot contain the commonly guessed phrase \"{$weak}\".",
-                );
-            }
+        $problem = PasswordPolicy::problem($password);
+        if ($problem !== null) {
+            throw new ApiDomainException('WEAK_PASSWORD', $problem);
         }
     }
 

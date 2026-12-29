@@ -62,7 +62,7 @@ class StorageIntegrityService
      *   }>
      * }
      */
-    public function runAudit(?User $actor = null, bool $recordAuditLog = false): array
+    public function runAudit(?User $actor = null, bool $recordAuditLog = false, ?int $limit = null): array
     {
         $disk = Storage::disk('local');
         $offices = Office::query()->orderBy('code')->get()->keyBy('id');
@@ -90,6 +90,7 @@ class StorageIntegrityService
         $versions = DocumentVersion::query()
             ->with(['document.originOffice'])
             ->orderByDesc('uploaded_at')
+            ->when($limit, fn ($q) => $q->limit($limit))
             ->get();
 
         foreach ($versions as $ver) {
@@ -156,6 +157,7 @@ class StorageIntegrityService
             ->whereNotNull('proof_photo_storage_key')
             ->where('proof_photo_storage_key', '!=', '')
             ->orderByDesc('proof_photo_captured_at')
+            ->when($limit, fn ($q) => $q->limit($limit))
             ->get();
 
         foreach ($proofTxs as $tx) {

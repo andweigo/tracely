@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Clock, Eye, EyeOff, KeyRound, Lock, ShieldCheck, Smartphone } from 'lucide-react';
 import { AUTH_INPUT_LIMITS, AuthInputPolicy } from '../domain/authPolicy';
+import { APP_DOWNLOAD_URL } from '../domain/qrPolicy';
 import { OfficeSummary } from '../domain/types';
 import { useWebApp } from '../state/WebAppContext';
 import { normalizeWebErrorMessage } from '../services/webApiClient';
@@ -29,6 +30,7 @@ export const LoginPage: React.FC = () => {
   const {
     offices,
     signIn,
+    requestRegistrationCode,
     registerAccount,
     requestPasswordReset,
     confirmPasswordReset,
@@ -73,6 +75,8 @@ export const LoginPage: React.FC = () => {
   const [regPassTouched, setRegPassTouched] = useState(false);
   const [confirmPassTouched, setConfirmPassTouched] = useState(false);
   const [registerAttempted, setRegisterAttempted] = useState(false);
+  const [registerStep, setRegisterStep] = useState<'details' | 'code'>('details');
+  const [emailCode, setEmailCode] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -171,7 +175,7 @@ export const LoginPage: React.FC = () => {
     setInfoBanner(null);
     setResetAttempted(true);
     if (!resetCode.trim()) {
-      setFormError('Enter the 6-character reset code.');
+      setFormError('Enter the 6-digit code from the email.');
       return;
     }
     const newPassErr = AuthInputPolicy.getPasswordError(resetNewPass, 'New password');
@@ -208,7 +212,7 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const handleRegister = async (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent, resend = false) => {
     e.preventDefault();
     setFormError(null);
     setInfoBanner(null);
@@ -217,19 +221,33 @@ export const LoginPage: React.FC = () => {
       setFormError('Please agree to the Terms and Conditions and Privacy Policy to continue.');
       return;
     }
+    if (registerStep === 'code' && !resend && !/^\d{6}$/.test(emailCode.trim())) {
+      setFormError('Enter the 6-digit code from the email.');
+      return;
+    }
+    const details = {
+      fullName,
+      employeeId,
+      email,
+      position,
+      officeCode: isCustomOffice ? customOfficeCode : selectedOfficeCode,
+      isCustomOffice,
+      customOfficeName,
+      password: regPassword,
+      confirmPassword,
+    };
     try {
-      const outcome = await registerAccount({
-        fullName,
-        employeeId,
-        email,
-        position,
-        officeCode: isCustomOffice ? customOfficeCode : selectedOfficeCode,
-        isCustomOffice,
-        customOfficeName,
-        password: regPassword,
-        confirmPassword,
-      });
+      if (registerStep === 'details' || resend) {
+        const res = await requestRegistrationCode(details);
+        setInfoBanner(res.devCode ? `${res.message} (Dev code: ${res.devCode})` : res.message);
+        setEmailCode('');
+        setRegisterStep('code');
+        return;
+      }
+      const outcome = await registerAccount(details, emailCode.trim());
       if (outcome.pendingApproval) {
+        setRegisterStep('details');
+        setEmailCode('');
         setPassword('');
         setRegPassword('');
         setConfirmPassword('');
@@ -464,7 +482,7 @@ export const LoginPage: React.FC = () => {
                 disabled={isBusy}
                 style={{ minHeight: 44, width: '100%' }}
               >
-                <KeyRound size={15} /> Send Reset Code
+                <KeyRound size={15} /> Email Me a Code
               </button>
               <button
                 type="button"
@@ -485,14 +503,17 @@ export const LoginPage: React.FC = () => {
             >
               <div className="field-group">
                 <label className="field-label" htmlFor="reset-code-input">
-                  6-Character Reset Code
+                  6-Digit Code
                 </label>
                 <input
                   id="reset-code-input"
                   className="input mono"
                   value={resetCode}
                   onChange={(e) => setResetCode(e.target.value)}
-                  placeholder="e.g. K7P-492"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="e.g. 492013"
                   autoFocus
                 />
               </div>
@@ -639,6 +660,65 @@ export const LoginPage: React.FC = () => {
               </button>
             </form>
           )
+        ) : registerStep === 'code' ? (
+          <form
+            onSubmit={(e) => void handleRegister(e)}
+            data-testid="web-register-code-form"
+            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+          >
+            <div className="field-group">
+              <label className="field-label" htmlFor="reg-code-input">
+                6-Digit Code
+              </label>
+              <input
+                id="reg-code-input"
+                className="input mono"
+                value={emailCode}
+                onChange={(e) => {
+                  setEmailCode(e.target.value);
+                  if (formError) setFormError(null);
+                }}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="e.g. 492013"
+                autoFocus
+              />
+              <span className="field-hint">Not there? Check your spam folder.</span>
+            </div>
+            {formError ? (
+              <div role="alert" className="pill pill-rose" style={{ padding: '10px 12px', borderRadius: 12 }}>
+                {formError}
+              </div>
+            ) : null}
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={isBusy}
+              style={{ minHeight: 46, width: '100%' }}
+            >
+              Submit Registration
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={isBusy}
+              onClick={(e) => void handleRegister(e, true)}
+            >
+              Send a New Code
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => {
+                setRegisterStep('details');
+                setFormError(null);
+                setInfoBanner(null);
+              }}
+            >
+              Back to Details
+            </button>
+          </form>
         ) : (
           <form onSubmit={(e) => void handleRegister(e)} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <IdentityWalletCard
@@ -1006,7 +1086,7 @@ export const LoginPage: React.FC = () => {
               disabled={isBusy}
               style={{ minHeight: 46, width: '100%' }}
             >
-              Submit Registration
+              Email Me a Code
             </button>
           </form>
         )}
@@ -1023,7 +1103,7 @@ export const LoginPage: React.FC = () => {
           }}
         >
           <a
-            href="/download"
+            href={APP_DOWNLOAD_URL}
             className="unlock-fallback-toggle"
             style={{ textDecoration: 'none' }}
           >

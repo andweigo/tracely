@@ -298,7 +298,8 @@ export interface AppContextValue {
   notify(tone: ToastMessage['tone'], text: string, action?: ToastAction): void;
   updateApiBaseUrl(url: string): Promise<void>;
   signIn(identifier: string, password: string): Promise<void>;
-  registerAccount(input: RegisterAccountInput): Promise<RegistrationOutcome>;
+  requestRegistrationCode(input: RegisterAccountInput): Promise<{ message: string; devCode?: string }>;
+  registerAccount(input: RegisterAccountInput, emailCode: string): Promise<RegistrationOutcome>;
   requestPasswordReset(identifier: string): Promise<{ message: string; devResetCode?: string }>;
   confirmPasswordReset(
     identifier: string,
@@ -474,8 +475,9 @@ function parseStoredPendingRegistration(raw: string | null): PendingRegistration
     return null;
   }
 }
-const WORKSPACE_POLL_MS = 15_000;
-const REALTIME_PULSE_MS = 3_000;
+// The pulse is one tiny request that says whether anything changed; only a change reloads the lists.
+const WORKSPACE_POLL_MS = 120_000;
+const REALTIME_PULSE_MS = 15_000;
 
 async function readStoredAvatarColor(userId: string): Promise<string | null> {
   try {
@@ -589,6 +591,7 @@ export const AppServiceProvider: React.FC<{
   const [realtimeTick, setRealtimeTick] = useState(0);
   const [fcmConfigured, setFcmConfigured] = useState(false);
   const realtimeCursorRef = useRef<number>(0);
+  const realtimeSeededRef = useRef(false);
   const [securityPrefs, setSecurityPrefs] = useState<UserSecurityPreferences>(
     DEFAULT_SECURITY_PREFERENCES,
   );
@@ -887,10 +890,11 @@ export const AppServiceProvider: React.FC<{
         if (!alive) return;
         setRealtimeStatus('live');
         setFcmConfigured(res.fcmConfigured);
-        const hadCursor = realtimeCursorRef.current > 0;
+        const seeded = realtimeSeededRef.current;
+        realtimeSeededRef.current = true;
         if (res.cursor > realtimeCursorRef.current) {
           realtimeCursorRef.current = res.cursor;
-          if (hadCursor && res.changed) {
+          if (seeded && res.changed) {
             triggerLiveRefresh();
           }
         }
@@ -1273,7 +1277,7 @@ export const AppServiceProvider: React.FC<{
               downloadUrl:
                 data.download_page_url ||
                 data.apk_url ||
-                'https://tracely-web.up.railway.app/download',
+                `${baseUrl.replace(/\/api\/v1$/, '')}/download`,
             });
           }
         },
@@ -1403,6 +1407,7 @@ export const AppServiceProvider: React.FC<{
       AsyncStorage.removeItem(RECENT_SCANS_STORAGE_KEY).catch(() => {});
     },
     openDocument: (documentId) => {
+      if (!documentId) return; // notices from the admin are not about a document
       setSidebarOpen(false);
       setSelectedDocumentId(documentId);
     },
@@ -1480,12 +1485,19 @@ export const AppServiceProvider: React.FC<{
         setIsBusy(false);
       }
     },
-    registerAccount: async (input) =>
+    requestRegistrationCode: async (input) =>
       runAsyncAction(async () => {
         if (!isOnline) {
           throw new ApiError(0, 'NO_INTERNET', NO_INTERNET_ERROR_MESSAGE);
         }
-        const outcome = await services.authService.register(input);
+        return services.authService.requestRegistrationCode(input);
+      }),
+    registerAccount: async (input, emailCode) =>
+      runAsyncAction(async () => {
+        if (!isOnline) {
+          throw new ApiError(0, 'NO_INTERNET', NO_INTERNET_ERROR_MESSAGE);
+        }
+        const outcome = await services.authService.register(input, emailCode);
         if (outcome.authSession) {
           persistPendingRegistration(null);
           await applyAuthenticatedSession(outcome.authSession);
@@ -1563,6 +1575,7 @@ export const AppServiceProvider: React.FC<{
           setPendingApprovals([]);
           setAdminUsers([]);
           realtimeCursorRef.current = 0;
+          realtimeSeededRef.current = false;
           setRealtimeStatus('polling');
           setRecentScans([]);
           setScannerTorchOn(false);

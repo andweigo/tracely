@@ -14,6 +14,7 @@ export interface LoginResult {
 }
 
 export interface RegisterAccountPayload {
+  readonly emailCode: string;
   readonly fullName: string;
   readonly employeeId: string;
   readonly email: string;
@@ -81,6 +82,7 @@ export interface AdminUpdateUserPayload {
 
 export interface IAuthRepository {
   login(identifier: string, password: string, deviceName: string): Promise<LoginResult>;
+  requestEmailCode?(email: string): Promise<{ message: string; devCode?: string }>;
   register(payload: RegisterAccountPayload): Promise<RegistrationResult>;
   checkRegistrationStatus?(statusToken: string): Promise<RegistrationStatusResult>;
   fetchCurrentProfile(): Promise<Personnel>;

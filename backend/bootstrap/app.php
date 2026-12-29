@@ -16,7 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Trust Railway / CDN reverse proxies by default so rate-limiters isolate real client IPs
+        // Behind Vercel's proxy, so limits count each visitor's own address
         $middleware->trustProxies(at: env('TRUSTED_PROXIES', '*'));
         $middleware->append(SecurityAndFloodShield::class);
     })
@@ -24,6 +24,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(function (Request $request, Throwable $e): bool {
             return $request->is('api/*') || $request->expectsJson();
         });
+
+        $exceptions->dontReport(ApiDomainException::class); // a mistyped code or blocked action, not a fault
 
         $exceptions->render(function (ApiDomainException $e, Request $request) {
             return response()->json([

@@ -133,7 +133,7 @@ export const NotificationsPage: React.FC = () => {
       openSealedDocumentAction(matchedDoc);
       return;
     }
-    openDocument(documentId);
+    if (documentId) openDocument(documentId);
   };
 
   const handleRequestDeviceAlerts = async () => {

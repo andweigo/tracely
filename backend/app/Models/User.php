@@ -71,6 +71,12 @@ class User extends Authenticatable
     {
         return $this->active
             && $this->approval_status === 'approved'
-            && $this->availability !== 'on_leave';
+            && $this->currentAvailability() !== 'on_leave';
+    }
+
+    /** Leave and official business end by themselves once their end date passes. */
+    public function currentAvailability(): string
+    {
+        return $this->availability_until?->isPast() ? 'available' : (string) $this->availability;
     }
 }

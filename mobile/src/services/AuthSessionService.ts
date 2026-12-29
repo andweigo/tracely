@@ -86,12 +86,24 @@ export class AuthSessionService {
     return this._saveAuthenticatedSession(result);
   }
 
-  public async register(input: RegisterAccountInput): Promise<RegistrationOutcome> {
+  /** Step 1 of sign-up: checks the form, then emails a code to the address. */
+  public async requestRegistrationCode(
+    input: RegisterAccountInput,
+  ): Promise<{ message: string; devCode?: string }> {
+    const { email } = AuthInputPolicy.validateRegistration(input);
+    if (!this._authRepo.requestEmailCode) {
+      throw new DomainRuleError('UNSUPPORTED_OPERATION', 'Sign-up is unavailable on this server.');
+    }
+    return this._authRepo.requestEmailCode(email);
+  }
+
+  public async register(input: RegisterAccountInput, emailCode: string): Promise<RegistrationOutcome> {
     const sanitized = AuthInputPolicy.validateRegistration(input);
     const result = await this._runProtectedAuthAction(() =>
       this._authRepo.register({
         ...sanitized,
         password: input.password,
+        emailCode,
         deviceName: this._deviceName(),
       }),
     );
@@ -161,7 +173,7 @@ export class AuthSessionService {
     if (!this._authRepo.requestPasswordReset) {
       return {
         message:
-          'If an active Tracely account matches that Employee ID or email, a 15-minute reset code has been issued.',
+          'If an active Tracely account matches that Employee ID or email, a 6-digit code has been emailed.',
       };
     }
     return this._authRepo.requestPasswordReset(clean);
@@ -176,7 +188,7 @@ export class AuthSessionService {
     const cleanId = identifier.trim();
     const cleanCode = resetCode.trim();
     if (!cleanId || !cleanCode) {
-      throw new DomainRuleError('MISSING_RESET_FIELDS', 'Enter your account ID and reset code.');
+      throw new DomainRuleError('MISSING_RESET_FIELDS', 'Enter your account ID and the 6-digit code.');
     }
     if (newPassword !== confirmPassword) {
       throw new DomainRuleError('PASSWORD_MISMATCH', 'Password confirmation does not match.');

@@ -71,7 +71,8 @@ class SecurityAndFloodShield
         $response = $next($request);
 
         // Track repeated 429 rate-limit hits to fast-shed abusive bot floods from cache
-        if ($shieldActive && $response->getStatusCode() === 429) {
+        // Signed-in users already have their own limit. Counting them here would ban everyone sharing the office's address.
+        if ($shieldActive && $response->getStatusCode() === 429 && ! $request->user()) {
             $strikeKey = "tracely:ddos:strikes:{$ipHash}";
             $strikes = (int) Cache::get($strikeKey, 0) + 1;
             Cache::put($strikeKey, $strikes, now()->addSeconds(self::STRIKE_WINDOW_SECONDS));

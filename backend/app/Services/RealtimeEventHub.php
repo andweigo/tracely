@@ -79,18 +79,10 @@ class RealtimeEventHub
     {
         $userCursor = (int) Cache::get("doctrack:rt:user:{$actor->id}:cursor", 0);
         $officeCursor = (int) Cache::get("doctrack:rt:office:{$actor->office_id}:cursor", 0);
-        $globalCursor = (int) Cache::get(self::GLOBAL_KEY.':cursor', 0);
-
-        $cursor = max($userCursor, $officeCursor, $globalCursor);
-        $event = null;
-
-        if ($userCursor === $cursor && $userCursor > 0) {
-            $event = Cache::get("doctrack:rt:user:{$actor->id}:event");
-        } elseif ($officeCursor === $cursor && $officeCursor > 0) {
-            $event = Cache::get("doctrack:rt:office:{$actor->office_id}:event");
-        } elseif ($globalCursor > 0) {
-            $event = Cache::get(self::GLOBAL_KEY.':event');
-        }
+        $cursor = max($userCursor, $officeCursor);
+        $event = $cursor > 0
+            ? Cache::get($userCursor === $cursor ? "doctrack:rt:user:{$actor->id}:event" : "doctrack:rt:office:{$actor->office_id}:event")
+            : null;
 
         return [
             'cursor' => $cursor,

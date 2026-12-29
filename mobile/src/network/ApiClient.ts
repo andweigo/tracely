@@ -2,7 +2,9 @@ import { ApiConfig } from '../config/ApiConfig';
 import type { ISecureTokenStore } from '../repositories/contracts/ISecureTokenStore';
 
 const MAX_OUTBOUND_JSON_BYTES = 256 * 1024;
-const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
+/** The host refuses larger requests. Keep in step with MAX_UPLOAD_KB on the server. */
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 export const NO_INTERNET_ERROR_MESSAGE = 'No internet connection. Please try again.';
 
@@ -35,6 +37,12 @@ export function normalizeMobileErrorMessage(
     return err.message;
   }
   return fallback;
+}
+
+export function assertUploadSize(bytes: number): void {
+  if (bytes > MAX_UPLOAD_BYTES) {
+    throw new ApiError(413, 'FILE_TOO_LARGE', 'Each file can be up to 4 MB. Compress it or split it, then try again.');
+  }
 }
 
 export class ApiError extends Error {
@@ -81,7 +89,7 @@ export class ApiClient {
     this._config = options.config;
     this._tokenStore = options.tokenStore;
     this._onUnauthorized = options.onUnauthorized;
-    this._timeoutMs = options.timeoutMs ?? 15_000;
+    this._timeoutMs = options.timeoutMs ?? 45_000; // the first request after a quiet period waits for the server to start
     this._lastPrimaryBaseUrl = this._config.baseUrl;
   }
 

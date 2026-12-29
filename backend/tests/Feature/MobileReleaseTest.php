@@ -39,7 +39,7 @@ class MobileReleaseTest extends TestCase
         $staff = User::query()->where('email', 'records@tracely.app')->firstOrFail();
         $ictAdmin = User::query()->where('email', 'ict@tracely.app')->firstOrFail();
 
-        $fakeApkBytes = "PK\x03\x04" . str_repeat('T', 512);
+        $fakeApkBytes = "PK\x03\x04".str_repeat('T', 512);
         $validApk = UploadedFile::fake()->createWithContent('app-release.apk', $fakeApkBytes);
 
         // Non-ICT users are blocked from publishing APK releases

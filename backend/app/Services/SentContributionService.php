@@ -70,7 +70,7 @@ class SentContributionService
             if (! $row->sent_at) {
                 continue;
             }
-            $dayKey = Carbon::parse($row->sent_at, 'UTC')->timezone($tz)->format('Y-m-d');
+            $dayKey = Carbon::parse($row->sent_at)->timezone($tz)->format('Y-m-d');
             if ($dayKey < $startKey || $dayKey > $endKey) {
                 continue;
             }
@@ -161,7 +161,7 @@ class SentContributionService
             if (! $row->sent_at) {
                 continue;
             }
-            $dayKey = Carbon::parse($row->sent_at, 'UTC')->timezone($tz)->format('Y-m-d');
+            $dayKey = Carbon::parse($row->sent_at)->timezone($tz)->format('Y-m-d');
             if ($dayKey < $startKey || $dayKey > $endKey) {
                 continue;
             }
@@ -240,6 +240,7 @@ class SentContributionService
         foreach ($dayCounts as $date => $count) {
             if ($count <= 0) {
                 unset($dayCounts[$date]);
+
                 continue;
             }
             $total += $count;

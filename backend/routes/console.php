@@ -2,16 +2,13 @@
 
 use App\Models\DesktopPairing;
 use App\Models\DocumentUnlockChallenge;
-use App\Models\PasswordResetCode;
+use App\Models\Office;
 use App\Models\User;
 use App\Services\StalledDocumentAlertService;
-use Illuminate\Foundation\Inspiring;
+use Database\Seeders\DirectorySeeder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
-
-Artisan::command('inspire', function () {
-    $this->comment(Inspiring::quote());
-})->purpose('Display an inspiring quote');
+use Illuminate\Support\Str;
 
 $approveHandler = function (string $identifier): int {
     $clean = trim($identifier);
@@ -71,19 +68,40 @@ Artisan::command('tracely:prune-ephemeral', function (): int {
         ->where('expires_at', '<', $cutoff)
         ->delete();
 
-    $deletedResets = PasswordResetCode::query()
-        ->where('expires_at', '<', $cutoff)
-        ->orWhere(function ($q) use ($cutoff): void {
-            $q->whereNotNull('used_at')->where('used_at', '<', $cutoff);
-        })
-        ->delete();
-
     $this->info(
-        "Pruned {$deletedChallenges} unlock challenge(s), {$deletedPairings} desktop pairing(s), and {$deletedResets} password reset code(s)."
+        "Pruned {$deletedChallenges} unlock challenge(s) and {$deletedPairings} desktop pairing(s)."
     );
 
     return self::SUCCESS;
-})->purpose('Prune expired Tracely unlock challenges, desktop pairings, and password reset codes');
+})->purpose('Prune expired Tracely unlock challenges and desktop pairings');
+
+Artisan::command('tracely:ensure-admin', function (): int {
+    $email = strtolower(trim((string) config('app.admin_email')));
+    if ($email === '' || User::query()->where('role', 'ict_admin')->where('active', true)->exists()) {
+        return self::SUCCESS;
+    }
+    if (! Office::query()->exists()) {
+        $this->call('db:seed', ['--class' => DirectorySeeder::class, '--force' => true]);
+    }
+
+    User::query()->create([
+        'id' => 'usr-'.Str::uuid(),
+        'employee_id' => 'ADMIN-0001',
+        'full_name' => 'System Admin',
+        'email' => $email,
+        'position' => 'System Administrator',
+        'office_id' => Office::query()->where('code', 'ICT')->value('id') ?? Office::query()->value('id'),
+        'role' => 'ict_admin',
+        'availability' => 'available',
+        'active' => true,
+        'approval_status' => 'approved',
+        'email_verified_at' => now(),
+        'password' => Str::random(40),
+    ]);
+    $this->info("Created the first admin, {$email}. Use Forgot password to set its password.");
+
+    return self::SUCCESS;
+})->purpose('Create the first System Admin from ADMIN_EMAIL when there is none');
 
 Schedule::command('tracely:alert-stalled-documents')->hourly();
 Schedule::command('tracely:prune-ephemeral')->daily();

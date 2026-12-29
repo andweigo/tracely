@@ -21,10 +21,6 @@ class SystemSetting extends Model
 
     public static function getValue(string $key, ?string $default = null): ?string
     {
-        if (! Schema::hasTable('system_settings')) {
-            return $default;
-        }
-
         $row = self::query()->find($key);
 
         return $row ? $row->value : $default;
@@ -62,7 +58,7 @@ class SystemSetting extends Model
             'announcement_banner' => (string) ($map['announcement_banner'] ?? ''),
             'registration_paused' => in_array(strtolower((string) ($map['registration_paused'] ?? '0')), ['1', 'true', 'on'], true),
             'maintenance_mode' => in_array(strtolower((string) ($map['maintenance_mode'] ?? '0')), ['1', 'true', 'on'], true),
-            'default_sla_hours' => max(1, (int) ($map['default_sla_hours'] ?? 72)),
+            'default_sla_hours' => max(1, (int) ($map['default_sla_hours'] ?? 48)),
             'stalled_threshold_hours' => max(1, (int) ($map['stalled_threshold_hours'] ?? (int) config('doctrack.stalled_threshold_hours', 24))),
         ];
     }

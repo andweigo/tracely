@@ -592,7 +592,7 @@ export const InboxScreen: React.FC = () => {
                       throw new Error(
                         target.copyFormat === DocumentCopyFormat.DIGITAL
                           ? 'Enter the 6-char Unlock Code from Tracely Web.'
-                          : "Enter the Tracking Code from the sender's routing slip.",
+                          : "Enter the Receive Code from the sender's routing slip.",
                       );
                     }
                     if (resolved.document.id !== target.id) {

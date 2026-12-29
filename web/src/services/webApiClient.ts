@@ -113,6 +113,7 @@ interface ApiDocumentDto {
   attachment_count?: number;
   tracking_code: string;
   qr_token: string;
+  receive_code?: string;
   title: string;
   category_id: string;
   category_name: string;
@@ -292,6 +293,7 @@ export function mapApiDocument(dto: ApiDocumentDto): DocumentRecord {
       typeof dto.attachment_count === 'number' ? dto.attachment_count : mappedVersions.length,
     trackingCode: dto.tracking_code,
     qrToken: dto.qr_token ?? '',
+    receiveCode: dto.receive_code ?? '',
     title: dto.title,
     categoryId: dto.category_id,
     categoryName: dto.category_name,
@@ -404,6 +406,10 @@ export function getWebDevFallbackBaseUrls(
   return candidates.filter((url, idx) => url !== normalized && candidates.indexOf(url) === idx);
 }
 
+/** The host refuses larger requests. Keep in step with MAX_UPLOAD_KB on the server. */
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+export const FILE_TOO_LARGE_MESSAGE = 'Each file can be up to 4 MB. Compress it or split it, then try again.';
+
 export const NO_INTERNET_ERROR_MESSAGE = 'No internet connection. Please try again.';
 
 const NETWORK_ERROR_PATTERN =
@@ -474,6 +480,12 @@ export class LaravelSanctumGateway implements WebBackendGateway {
       throw createNoInternetError();
     }
 
+    if (init.body instanceof FormData) {
+      for (const value of init.body.values()) {
+        if (value instanceof Blob && value.size > MAX_UPLOAD_BYTES) throw new Error(FILE_TOO_LARGE_MESSAGE);
+      }
+    }
+
     const primaryBaseUrl = this.getBaseUrl();
     const effectiveBaseUrl = this.resolvedDevProxyUrl ?? primaryBaseUrl;
     const token = this.getToken();
@@ -486,7 +498,8 @@ export class LaravelSanctumGateway implements WebBackendGateway {
 
     const sendOnce = async (targetBaseUrl: string): Promise<T> => {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15000);
+      // The first request after a quiet period waits for the server to start.
+      const timer = setTimeout(() => controller.abort(), 45000);
       try {
         const response = await fetch(`${targetBaseUrl}${path}`, {
           ...init,
@@ -635,7 +648,16 @@ export class LaravelSanctumGateway implements WebBackendGateway {
     return { bearerToken, user: mapApiPersonnel(res.user) };
   }
 
+  public async requestEmailCode(email: string): Promise<{ message: string; devCode?: string }> {
+    const res = await this.request<{ message: string; dev_code?: string }>('/auth/register/code', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+    return { message: res.message, devCode: res.dev_code };
+  }
+
   public async register(payload: {
+    emailCode: string;
     fullName: string;
     employeeId: string;
     email: string;
@@ -670,6 +692,7 @@ export class LaravelSanctumGateway implements WebBackendGateway {
         office_code: payload.officeCode,
         custom_office_name: payload.customOfficeName ?? null,
         password: payload.password,
+        email_code: payload.emailCode,
         device_name: 'Tracely Web',
       }),
     });
@@ -773,7 +796,7 @@ export class LaravelSanctumGateway implements WebBackendGateway {
       this.request<{
         data: Array<{
           id: string;
-          document_id: string;
+          document_id: string | null;
           title?: string | null;
           content?: string | null;
           lock_screen_preview: string;
@@ -785,7 +808,7 @@ export class LaravelSanctumGateway implements WebBackendGateway {
         r.data.map(
           (n): PrivacySafeNotification => ({
             id: n.id,
-            documentId: n.document_id,
+            documentId: n.document_id ?? '',
             title: n.title?.trim() || 'Document Custody Alert',
             content: n.content?.trim() || n.authenticated_detail,
             lockScreenPreview: n.lock_screen_preview,
@@ -1250,6 +1273,17 @@ export class LaravelSanctumGateway implements WebBackendGateway {
     };
   }
 
+  /** The phone's photo, to add to the draft like any picked file. */
+  public async getDesktopPairFile(pairToken: string, fileName: string): Promise<File> {
+    const response = await fetch(
+      `${this.resolvedDevProxyUrl ?? this.getBaseUrl()}/qr/desktop-pair/${encodeURIComponent(pairToken)}/file`,
+      { headers: { Authorization: `Bearer ${this.getToken() ?? ''}` }, cache: 'no-store' },
+    );
+    if (!response.ok) throw new Error('Unable to load the photo from your phone. Try again.');
+    const blob = await response.blob();
+    return new File([blob], fileName, { type: blob.type || 'image/jpeg', lastModified: 0 });
+  }
+
   public async declareCategory(name: string, code: string): Promise<DocumentCategory> {
     const res = await this.request<{
       data: {
@@ -1544,55 +1578,6 @@ export class LaravelSanctumGateway implements WebBackendGateway {
       fcmConfigured: Boolean(res.fcm_configured),
       registeredPushDevices: Number(res.registered_push_devices ?? 0),
     };
-  }
-
-  public async streamRealtimeEvents(
-    sinceCursor: number,
-    signal: AbortSignal,
-    onUpdate: (cursor: number) => void,
-  ): Promise<void> {
-    const token = this.getToken();
-    if (!token) return;
-    const base = (this.resolvedDevProxyUrl ?? this.getBaseUrl()).replace(/\/+$/, '');
-    const url = `${base}/events/stream?since=${encodeURIComponent(String(sinceCursor))}&max_seconds=10`;
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        Accept: 'text/event-stream',
-        Authorization: `Bearer ${token}`,
-      },
-      signal,
-    });
-    if (!response.ok || !response.body) {
-      throw new Error(`SSE stream unavailable (${response.status})`);
-    }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    while (!signal.aborted) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const blocks = buffer.split('\n\n');
-      buffer = blocks.pop() ?? '';
-      for (const block of blocks) {
-        const lines = block.split('\n');
-        let eventName = '';
-        let dataLine = '';
-        for (const line of lines) {
-          if (line.startsWith('event:')) eventName = line.slice(6).trim();
-          if (line.startsWith('data:')) dataLine += line.slice(5).trim();
-        }
-        if (eventName === 'workspace_update' && dataLine) {
-          try {
-            const parsed = JSON.parse(dataLine) as { cursor?: number };
-            onUpdate(Number(parsed.cursor ?? sinceCursor + 1));
-          } catch {
-            onUpdate(sinceCursor + 1);
-          }
-        }
-      }
-    }
   }
 
   public async requestPasswordReset(

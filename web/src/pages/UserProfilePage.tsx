@@ -641,7 +641,7 @@ export const UserProfilePage: React.FC = () => {
                     : 'Live Workspace Sync Enabled'}
                 </span>
                 <span className={`pill ${fcmConfigured ? 'pill-emerald' : 'pill-sky'}`} style={{ fontSize: 10 }}>
-                  {fcmConfigured ? 'FCM Push Live' : 'SSE & Push Ready'}
+                  {fcmConfigured ? 'FCM Push Live' : 'Live Sync Ready'}
                 </span>
               </div>
 

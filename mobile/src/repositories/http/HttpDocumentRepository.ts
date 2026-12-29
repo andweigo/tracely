@@ -13,7 +13,7 @@ import {
 } from '../../domain/mappers/DocumentMapper';
 import type { DocumentTrackingSnapshot } from '../../domain/security/AccessPolicy';
 import { DesktopPairingSession } from '../../domain/security/QrPayload';
-import { ApiClient } from '../../network/ApiClient';
+import { ApiClient, assertUploadSize } from '../../network/ApiClient';
 import type {
   AcknowledgePayload,
   CommentVisibility,
@@ -69,6 +69,7 @@ export class HttpDocumentRepository implements IDocumentRepository {
   }
 
   public async createDigitalDocument(payload: CreateDigitalDocumentPayload): Promise<Document> {
+    assertUploadSize(payload.sizeBytes);
     const form = new FormData();
     form.append('title', payload.title);
     form.append('category_id', payload.categoryId);
@@ -209,6 +210,7 @@ export class HttpDocumentRepository implements IDocumentRepository {
   }
 
   public async uploadRevisionVersion(payload: UploadRevisionPayload): Promise<Document> {
+    assertUploadSize(payload.sizeBytes);
     const form = new FormData();
     form.append('revision_note', payload.revisionNote);
     form.append('file_name', payload.fileName);
@@ -388,7 +390,7 @@ export class HttpDocumentRepository implements IDocumentRepository {
         id: string;
         target_user_id: string;
         target_office_id: string;
-        document_id: string;
+        document_id: string | null;
         title?: string | null;
         content?: string | null;
         lock_screen_preview: string;
@@ -402,7 +404,7 @@ export class HttpDocumentRepository implements IDocumentRepository {
       id: n.id,
       targetUserId: n.target_user_id,
       targetOfficeId: n.target_office_id,
-      documentId: n.document_id,
+      documentId: n.document_id ?? '',
       title: n.title?.trim() || 'Document Custody Alert',
       content: n.content?.trim() || n.authenticated_detail,
       lockScreenPreview: n.lock_screen_preview,

@@ -66,7 +66,7 @@ export const ScannerScreen: React.FC = () => {
         setTargetCodeError(
           isSoftCopyTarget
             ? 'Enter the 6-char Unlock Code from Tracely Web.'
-            : "Enter the Tracking Code from the sender's routing slip.",
+            : "Enter the Receive Code from the sender's routing slip.",
         );
       }
       return;
@@ -82,7 +82,7 @@ export const ScannerScreen: React.FC = () => {
         throw new Error(
           isSoftCopyTarget
             ? 'Enter the 6-char Unlock Code from Tracely Web.'
-            : "Enter the Tracking Code from the sender's routing slip.",
+            : "Enter the Receive Code from the sender's routing slip.",
         );
       }
       if (resolved.document.id !== scannerTarget.documentId) {
@@ -156,7 +156,7 @@ export const ScannerScreen: React.FC = () => {
                   placeholder={
                     isSoftCopyTarget
                       ? 'Enter 6-char code (e.g. K7P-492)'
-                      : 'Enter Tracking Code (e.g. TRC-2026-000142)'
+                      : 'Enter Receive Code (e.g. 9F4A-8B12)'
                   }
                   placeholderTextColor={SDO_COLORS.textMuted}
                   autoCapitalize="characters"

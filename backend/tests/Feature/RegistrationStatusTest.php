@@ -19,7 +19,7 @@ class RegistrationStatusTest extends TestCase
 
     public function test_pending_registration_status_transitions_from_pending_to_approved_and_rejected(): void
     {
-        $regApprove = $this->postJson('/api/v1/auth/register', [
+        $regApprove = $this->register([
             'full_name' => 'Miguel Santos',
             'employee_id' => 'TRC-9301',
             'email' => 'miguel.santos@tracely.app',
@@ -52,7 +52,7 @@ class RegistrationStatusTest extends TestCase
             ->assertJsonPath('submitted.employee_id', 'TRC-9301');
 
         // Register a second account that will be rejected
-        $regReject = $this->postJson('/api/v1/auth/register', [
+        $regReject = $this->register([
             'full_name' => 'Rejected Applicant',
             'employee_id' => 'TRC-9302',
             'email' => 'rejected.applicant@tracely.app',

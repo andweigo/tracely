@@ -162,6 +162,10 @@ export class TestAuthRepository implements IAuthRepository {
     };
   }
 
+  public async requestEmailCode(email: string): Promise<{ message: string }> {
+    return { message: `We sent a 6-digit code to ${email}.` };
+  }
+
   public async register(payload: RegisterAccountPayload): Promise<RegistrationResult> {
     const duplicate = this._personnel.some(
       (p) =>

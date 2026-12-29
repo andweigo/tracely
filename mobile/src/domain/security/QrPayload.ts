@@ -193,13 +193,19 @@ export class UnlockChallengeQrPayload extends QrPayload {
   }
 }
 
+/** The short code printed on a routing slip, typed when the QR cannot be scanned (the server uses the same rule). */
+export function receiveCodeFromToken(qrToken: string): string {
+  const code = qrToken.slice(0, 8).toUpperCase();
+  return /^[0-9A-F]{8}$/.test(code) ? `${code.slice(0, 4)}-${code.slice(4)}` : '';
+}
+
 export class QrPayloadParser {
   public static parse(rawScan: string): QrPayload {
     const trimmed = rawScan.trim();
     if (!trimmed) {
       throw new DomainRuleError(
         'UNRECOGNIZED_QR',
-        'Enter a 6-char Web unlock code, tracking code, or QR token.',
+        'Enter a 6-char Web unlock code, receive code, or QR token.',
       );
     }
 
@@ -236,6 +242,11 @@ export class QrPayloadParser {
       return new UnlockChallengeQrPayload(trimmed, formatted);
     }
 
+    // Manual entry: the receive code printed on a routing slip (e.g. 9F4A-8B12)
+    if (/^[0-9a-f]{4}-?[0-9a-f]{4}$/i.test(trimmed)) {
+      return new DocumentQrPayload(trimmed, upper);
+    }
+
     // Manual entry: human-readable tracking code (e.g. TRC-2026-000142 or legacy SDO-OM-2026-000142)
     if (/^(?:TRC|SDO)-[A-Z0-9]{2,8}(?:-[A-Z0-9]+)+$/i.test(trimmed)) {
       return new DocumentQrPayload(trimmed, upper);
@@ -256,7 +267,7 @@ export class QrPayloadParser {
 
     throw new DomainRuleError(
       'UNRECOGNIZED_QR',
-      'Enter a valid 6-char Web unlock code (e.g. K7P-492), Tracely tracking code (e.g. TRC-2026-000142), or opaque QR token.',
+      'Enter a valid 6-char Web unlock code (e.g. K7P-492), receive code (e.g. 9F4A-8B12), or QR token.',
     );
   }
 }

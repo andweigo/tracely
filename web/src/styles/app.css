@@ -482,6 +482,10 @@ a:focus-visible,
   white-space: nowrap;
 }
 
+.pill[role='alert'] {
+  white-space: normal;
+}
+
 .pill-navy {
   background: var(--sky-soft);
   border-color: var(--sky-border);

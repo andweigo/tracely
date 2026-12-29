@@ -328,7 +328,7 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
                   placeholder={
                     isSoftCopy
                       ? 'Enter 6-char code (e.g. K7P-492)'
-                      : 'Enter Tracking Code (e.g. TRC-2026-000142)'
+                      : 'Enter Receive Code (e.g. 9F4A-8B12)'
                   }
                   placeholderTextColor={SDO_COLORS.textMuted}
                   autoCapitalize="characters"
@@ -355,8 +355,8 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
                       if (resolved.kind !== 'document_authorized') {
                         throw new Error(
                           isSoftCopy
-                            ? 'Enter the 6-char Unlock Code from Tracely Web or the document tracking code.'
-                            : "Enter the Document Tracking Code or QR token from the sender's routing slip.",
+                            ? 'Enter the 6-char Unlock Code from Tracely Web or the receive code on the slip.'
+                            : "Enter the Receive Code or QR token from the sender's routing slip.",
                         );
                       }
                       if (resolved.document.id !== doc.id) {
@@ -441,8 +441,8 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
             if (resolved.kind !== 'document_authorized') {
               throw new Error(
                 isSoftCopy
-                  ? 'Enter the 6-char Unlock Code from Tracely Web or the document tracking code.'
-                  : "Enter the Document Tracking Code or QR token from the sender's routing slip.",
+                  ? 'Enter the 6-char Unlock Code from Tracely Web or the receive code on the slip.'
+                  : "Enter the Receive Code or QR token from the sender's routing slip.",
               );
             }
             if (resolved.document.id !== doc.id) {
@@ -1261,7 +1261,7 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
             throw new Error(resolved.reason);
           }
           if (resolved.kind !== 'document_authorized') {
-            throw new Error('Enter the Document Tracking Code or QR token for this document.');
+            throw new Error('Enter the Receive Code or QR token for this document.');
           }
           if (resolved.document.id !== doc.id) {
             throw new Error(

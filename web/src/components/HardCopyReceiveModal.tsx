@@ -8,7 +8,7 @@ import { ModalDialog } from './Modals';
  * Camera-free Desktop modal for receiving sealed Hard Copy / Hybrid transfers.
  * Instructs the user to scan the printed routing slip with Tracely Mobile (with live
  * auto-sync so Desktop unlocks automatically), while also supporting plug-and-play
- * USB handheld QR scanners and manual Tracking Code entry right inside the modal.
+ * USB handheld QR scanners and manual Receive Code entry right inside the modal.
  */
 export const HardCopyReceiveModal: React.FC = () => {
   const {
@@ -57,7 +57,7 @@ export const HardCopyReceiveModal: React.FC = () => {
     }
   }, [hardCopyReceiveDocId, doc, isStillSealed, closeHardCopyReceive, notify, openDocument]);
 
-  // Instant SSE stream (with automatic fallback poll) while waiting for Tracely Mobile scan
+  // Check for changes more often while waiting for Tracely Mobile scan
   useEffect(() => {
     if (!hardCopyReceiveDocId) return;
     return subscribeInstantSync();
@@ -81,7 +81,7 @@ export const HardCopyReceiveModal: React.FC = () => {
         throw new Error(resolved.reason);
       }
       if (resolved.kind !== 'document_authorized') {
-        throw new Error("Scan or enter the Tracking Code from the sender's printed routing slip.");
+        throw new Error("Scan or enter the Receive Code from the sender's printed routing slip.");
       }
       if (resolved.document.id !== doc.id) {
         throw new Error('This routing code belongs to a different transfer.');
@@ -138,12 +138,12 @@ export const HardCopyReceiveModal: React.FC = () => {
         >
           <label className="field-label" htmlFor="hard-copy-receive-code-input">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Keyboard size={13} /> Or confirm with Tracking Code
+              <Keyboard size={13} /> Or confirm with Receive Code
             </span>
           </label>
           <input
             id="hard-copy-receive-code-input"
-            aria-label="Tracking Code Input"
+            aria-label="Receive Code Input"
             className="input mono"
             autoFocus
             value={codeInput}
@@ -151,10 +151,10 @@ export const HardCopyReceiveModal: React.FC = () => {
               setCodeInput(e.target.value);
               if (errorMsg) setErrorMsg(null);
             }}
-            placeholder="Enter Tracking Code (e.g. TRC-2026-000142)"
+            placeholder="Enter Receive Code (e.g. 9F4A-8B12)"
           />
           <span className="field-hint">
-            Type or paste the Tracking Code printed on the physical routing slip, or scan its QR
+            Type or paste the Receive Code printed on the physical routing slip, or scan its QR
             with Tracely Mobile.
           </span>
 

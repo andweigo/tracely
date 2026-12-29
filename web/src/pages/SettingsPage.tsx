@@ -126,7 +126,7 @@ export const SettingsPage: React.FC = () => {
             Tracely
           </h3>
           <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>
-            v1.0.11
+            v1.0.13
           </p>
         </div>
       </div>

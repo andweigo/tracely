@@ -12,7 +12,7 @@ import {
   PersonnelDto,
   PersonnelPreferencesDto,
 } from '../../domain/mappers/DocumentMapper';
-import { ApiClient } from '../../network/ApiClient';
+import { ApiClient, ApiError } from '../../network/ApiClient';
 import type {
   AdminCreateUserPayload,
   AdminUpdateUserPayload,
@@ -84,6 +84,11 @@ export class HttpAuthRepository implements IAuthRepository {
     return this._toLoginResult(res);
   }
 
+  public async requestEmailCode(email: string): Promise<{ message: string; devCode?: string }> {
+    const res = await this._api.post<{ message: string; dev_code?: string }>('/auth/register/code', { email });
+    return { message: res.message, devCode: res.dev_code };
+  }
+
   public async register(payload: RegisterAccountPayload): Promise<RegistrationResult> {
     const res = await this._api.post<RegisterResponseDto>('/auth/register', {
       full_name: payload.fullName,
@@ -93,6 +98,7 @@ export class HttpAuthRepository implements IAuthRepository {
       office_code: payload.officeCode,
       ...(payload.customOfficeName ? { custom_office_name: payload.customOfficeName } : {}),
       password: payload.password,
+      email_code: payload.emailCode,
       device_name: payload.deviceName,
     });
     const session =
@@ -133,6 +139,13 @@ export class HttpAuthRepository implements IAuthRepository {
   }
 
   private _toLoginResult(res: LoginResponseDto): LoginResult {
+    if (res.user.must_change_password) {
+      throw new ApiError(
+        403,
+        'PASSWORD_CHANGE_REQUIRED',
+        'This password is temporary. Tap Forgot password to set your own, then sign in.',
+      );
+    }
     return {
       bearerToken: res.token,
       expiresAt: res.expires_at,

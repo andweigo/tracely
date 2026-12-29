@@ -267,7 +267,7 @@ export const DocumentDetailPage: React.FC = () => {
               .{' '}
               {doc.copyFormat === 'digital'
                 ? 'Click the QR to scan with Tracely Mobile or enter the active 5-minute unlock code directly on Web.'
-                : 'Scan the printed routing slip with Tracely Mobile, or enter the Tracking Code on desktop.'}
+                : 'Scan the printed routing slip with Tracely Mobile, or enter its Receive Code on desktop.'}
             </p>
 
             <div className="doc-actions" style={{ marginTop: 4 }}>
@@ -323,7 +323,7 @@ export const DocumentDetailPage: React.FC = () => {
               throw new Error(resolved.reason);
             }
             if (resolved.kind !== 'document_authorized') {
-              throw new Error('Enter the Document Tracking Code or QR token from the sender\'s routing slip.');
+              throw new Error('Enter the Receive Code or QR token from the sender\'s routing slip.');
             }
             if (resolved.document.id !== doc.id) {
               throw new Error('Entered code belongs to a different document than this sealed transfer.');
@@ -1263,7 +1263,7 @@ export const DocumentDetailPage: React.FC = () => {
             throw new Error(resolved.reason);
           }
           if (resolved.kind !== 'document_authorized') {
-            throw new Error('Enter the Document Tracking Code or QR token for this document.');
+            throw new Error('Enter the Receive Code or QR token for this document.');
           }
           if (resolved.document.id !== doc.id) {
             throw new Error(

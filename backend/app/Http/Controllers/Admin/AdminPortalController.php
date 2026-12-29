@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\MobileReleaseController;
 use App\Models\AdminActionHistory;
 use App\Models\AuditLog;
 use App\Models\DevicePushToken;
@@ -23,11 +24,13 @@ use App\Services\RealtimeEventHub;
 use App\Services\SentContributionService;
 use App\Services\StalledDocumentAlertService;
 use App\Services\StorageIntegrityService;
+use App\Support\PasswordPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -41,6 +44,11 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class AdminPortalController extends Controller
 {
     private const SESSION_KEY = 'admin_portal_user_id';
+
+    private const SESSION_PASSWORD_KEY = 'admin_portal_password_mark';
+
+    // shortcut: the portal shows open documents plus the newest finished ones up to this many; page the tables when an office passes it.
+    private const DOCUMENT_LIMIT = 300;
 
     public function __construct(
         private readonly AuditLogger $audit,
@@ -93,6 +101,12 @@ class AdminPortalController extends Controller
                 ]);
         }
 
+        if ($user->must_change_password) {
+            return back()
+                ->withInput($request->only('identifier'))
+                ->withErrors(['identifier' => 'You are using a temporary password. Sign in to the web app first to set your own.']);
+        }
+
         if (! $this->isAuthorizedAdmin($user)) {
             return back()
                 ->withInput($request->only('identifier'))
@@ -103,6 +117,7 @@ class AdminPortalController extends Controller
 
         $request->session()->regenerate();
         $request->session()->put(self::SESSION_KEY, $user->id);
+        $request->session()->put(self::SESSION_PASSWORD_KEY, sha1($user->password));
 
         $this->audit->record(
             $user,
@@ -255,14 +270,15 @@ class AdminPortalController extends Controller
                 'transactions.toUser',
                 'versions',
             ])
-            ->orderByDesc('updated_at')
+            ->openFirst()
+            ->limit(self::DOCUMENT_LIMIT)
             ->get();
 
         $categories = DocumentCategory::query()
             ->with(['slaPolicy.escalateToOffice'])
             ->orderBy('name')
             ->get();
-        $docCountsByCategory = $documents->groupBy('category_id')->map->count();
+        $docCountsByCategory = Document::query()->groupBy('category_id')->selectRaw('category_id, count(*) as total')->pluck('total', 'category_id');
 
         // Active (non-finalized) documents currently held by each user — powers Custody Reassignment
         $heldDocCountsByUser = $documents
@@ -288,7 +304,7 @@ class AdminPortalController extends Controller
 
         $stalledThresholdHours = max(
             1,
-            (int) env('DOCTRACK_STALLED_HOURS', StalledDocumentAlertService::DEFAULT_STALLED_HOURS),
+            (int) SystemSetting::getValue('stalled_threshold_hours', (string) StalledDocumentAlertService::DEFAULT_STALLED_HOURS),
         );
 
         // Compute Division Telemetry KPIs & enrich every document row with SLA policy, dwell, and dot-connected timeline
@@ -302,7 +318,6 @@ class AdminPortalController extends Controller
         $slaRisks = 0;
         $stalledCount = 0;
         $recalledOrReturned = 0;
-        $finalized = 0;
         $inReview = 0;
 
         $documentRows = $documents->map(function (Document $doc) use (
@@ -310,7 +325,6 @@ class AdminPortalController extends Controller
             &$slaRisks,
             &$stalledCount,
             &$recalledOrReturned,
-            &$finalized,
             &$inReview,
             $recentAlertsByDoc,
         ) {
@@ -334,9 +348,6 @@ class AdminPortalController extends Controller
                 ($latest && in_array($latest->receipt_status, ['recalled', 'declined_misrouted'], true))
             ) {
                 $recalledOrReturned++;
-            }
-            if (in_array($doc->lifecycle_status, ['approved', 'archived'], true)) {
-                $finalized++;
             }
             if ($doc->lifecycle_status === 'in_review') {
                 $inReview++;
@@ -397,7 +408,7 @@ class AdminPortalController extends Controller
         // 4. File Integrity & Storage Health Snapshot (SHA-256 + Disk Audit)
         $integrityAudit = Cache::get(StorageIntegrityService::CACHE_KEY);
         if (! is_array($integrityAudit)) {
-            $integrityAudit = $this->integrity->runAudit(null, false);
+            $integrityAudit = $this->integrity->runAudit(null, false, 50); // newest files only; the Verify button checks all
         }
 
         // 5. Real-Time Delivery & Push Diagnostics
@@ -428,12 +439,12 @@ class AdminPortalController extends Controller
             'activeAdmins' => $adminAccounts->filter(fn (User $u) => (bool) $u->active)->count(),
             'totalAdmins' => $adminAccounts->count(),
             'pendingApprovals' => $pendingUsers->count(),
-            'totalDocuments' => $documents->count(),
+            'totalDocuments' => Document::query()->count(),
             'pendingReceipts' => $pendingReceipts,
             'slaRisks' => $slaRisks,
             'stalledCount' => $stalledCount,
             'recalledOrReturned' => $recalledOrReturned,
-            'finalized' => $finalized,
+            'finalized' => Document::query()->whereIn('lifecycle_status', ['approved', 'archived'])->count(),
             'inReview' => $inReview,
             'stalledThresholdHours' => $stalledThresholdHours,
             'configuredSlaPolicies' => $configuredPoliciesCount,
@@ -500,10 +511,7 @@ class AdminPortalController extends Controller
             ? AdminActionHistory::query()->orderByDesc('created_at')->limit(25)->get()
             : collect();
         $systemSettings = SystemSetting::allGovernanceSettings();
-        $metaPath = storage_path('app/public/downloads/tracely-release.json');
-        $mobileReleaseMeta = is_file($metaPath)
-            ? (json_decode((string) @file_get_contents($metaPath), true) ?: null)
-            : null;
+        $mobileReleaseMeta = MobileReleaseController::currentRelease();
 
         return view('admin::studio', [
             'admin' => $admin,
@@ -711,6 +719,10 @@ class AdminPortalController extends Controller
             'password' => ['required', 'string', 'min:8', 'max:32'],
         ]);
 
+        if ($problem = PasswordPolicy::problem($validated['password'])) {
+            return $this->backToSection('personnel', null, $problem);
+        }
+
         $rawEmpId = trim((string) ($validated['employee_id'] ?? ''));
         $employeeId = $rawEmpId !== ''
             ? strtoupper($rawEmpId)
@@ -750,6 +762,7 @@ class AdminPortalController extends Controller
             'active' => true,
             'approval_status' => 'approved',
             'email_verified_at' => now(),
+            'must_change_password' => true,
             'password' => $validated['password'],
         ]);
 
@@ -804,6 +817,10 @@ class AdminPortalController extends Controller
             'password' => ['required', 'string', 'min:8', 'max:32'],
         ]);
 
+        if ($problem = PasswordPolicy::problem($validated['password'])) {
+            return $this->backToSection('admins', null, $problem);
+        }
+
         $rawEmpId = trim((string) ($validated['employee_id'] ?? ''));
         $employeeId = $rawEmpId !== ''
             ? strtoupper($rawEmpId)
@@ -843,6 +860,7 @@ class AdminPortalController extends Controller
             'active' => true,
             'approval_status' => 'approved',
             'email_verified_at' => now(),
+            'must_change_password' => true,
             'password' => $validated['password'],
         ]);
 
@@ -996,9 +1014,13 @@ class AdminPortalController extends Controller
             return $this->backToSection($fallbackSection, null, 'Account was not found.');
         }
 
-        $previousHash = (string) $target->getRawOriginal('password');
+        if ($problem = PasswordPolicy::problem($validated['new_password'])) {
+            return $this->backToSection($fallbackSection, null, $problem);
+        }
+
         $target->update([
             'password' => $validated['new_password'],
+            'must_change_password' => true,
         ]);
         $target->tokens()->delete();
 
@@ -1017,9 +1039,9 @@ class AdminPortalController extends Controller
             $admin,
             'user.reset_password',
             "Reset password for {$target->full_name} ({$target->employee_id})",
-            ['user_id' => $target->id, 'attributes' => ['password' => $previousHash]],
+            null,
             ['reset' => true],
-            true,
+            false,
             'user',
             $target->id,
         );
@@ -1145,51 +1167,76 @@ class AdminPortalController extends Controller
         }
 
         $reason = trim($validated['reason']);
-        $now = now();
-        $movedCodes = [];
         $beforeDocs = $heldDocs->map(fn (Document $d) => [
             'id' => $d->id,
             'current_holder_id' => $d->current_holder_id,
             'current_office_id' => $d->current_office_id,
         ])->values()->all();
 
+        $movedCodes = $this->moveCustody($admin, $source, $target, $heldDocs, $reason);
+
+        $count = count($movedCodes);
+
+        $action = $this->recallService->record(
+            $admin,
+            'user.reassign_custody',
+            "Reassigned {$count} doc(s) from {$source->full_name} to {$target->full_name}",
+            ['documents' => $beforeDocs],
+            ['target_user_id' => $target->id, 'count' => $count],
+            true,
+            'user',
+            $source->id,
+        );
+
+        return $this->backToSection(
+            $returnSection,
+            "Reassigned {$count} active document(s) from {$source->full_name} to {$target->full_name} ({$target->office?->code}): ".implode(', ', array_slice($movedCodes, 0, 4)).($count > 4 ? '…' : ''),
+            null,
+            $action,
+        );
+    }
+
+    /** @return array<int, string> tracking codes that moved */
+    private function moveCustody(User $admin, User $source, User $target, Collection $heldDocs, string $reason): array
+    {
+        $now = now();
+        $movedCodes = [];
+
         DB::transaction(function () use ($admin, $source, $target, $heldDocs, $reason, $now, &$movedCodes): void {
             foreach ($heldDocs as $doc) {
                 $fromOfficeId = $doc->current_office_id;
                 $sameOffice = $fromOfficeId === $target->office_id;
 
-                /** @var RoutingTransaction|null $latest */
-                $latest = $doc->transactions->sortBy('sent_at')->last();
-                if ($latest && $latest->receipt_status === 'pending' && $latest->to_user_id === $source->id) {
-                    $latest->update([
+                // Still on its way: readdress it. The new person has to receive it like anyone else.
+                $pending = $doc->latestTransaction();
+                if ($pending?->receipt_status === 'pending') {
+                    $pending->update([
+                        'to_user_id' => $target->id,
+                        'to_office_id' => $target->office_id,
+                        'remarks' => trim("{$pending->remarks} · Admin Custody Reassignment: {$reason}", ' ·'),
+                    ]);
+                } else {
+                    RoutingTransaction::query()->create([
+                        'id' => 'tx-'.Str::uuid()->toString(),
+                        'document_id' => $doc->id,
+                        'from_user_id' => $source->id,
+                        'from_office_id' => $fromOfficeId,
+                        'to_user_id' => $target->id,
+                        'to_office_id' => $target->office_id,
+                        'routing_scope' => $sameOffice ? 'internal_office' : 'inter_office',
                         'receipt_status' => 'acknowledged',
+                        'remarks' => "Admin Custody Reassignment: {$reason}",
+                        'is_internal_only' => $sameOffice,
+                        'sent_at' => $now,
                         'acknowledged_at' => $now,
-                        'acknowledged_by_name' => "{$admin->full_name} (Admin Reassignment Override)",
-                        'remarks' => trim(($latest->remarks ? $latest->remarks.' · ' : '')."Admin reassigned custody to {$target->full_name}"),
+                        'acknowledged_by_name' => "{$admin->full_name} (Admin Override)",
                     ]);
                 }
-
-                RoutingTransaction::query()->create([
-                    'id' => 'tx-'.Str::uuid()->toString(),
-                    'document_id' => $doc->id,
-                    'from_user_id' => $source->id,
-                    'from_office_id' => $fromOfficeId,
-                    'to_user_id' => $target->id,
-                    'to_office_id' => $target->office_id,
-                    'routing_scope' => $sameOffice ? 'internal_office' : 'inter_office',
-                    'receipt_status' => 'acknowledged',
-                    'remarks' => "Admin Custody Reassignment: {$reason}",
-                    'is_internal_only' => $sameOffice,
-                    'sent_at' => $now,
-                    'acknowledged_at' => $now,
-                    'acknowledged_by_name' => "{$admin->full_name} (Admin Override)",
-                ]);
 
                 $doc->update([
                     'current_office_id' => $target->office_id,
                     'current_holder_id' => $target->id,
-                    'lifecycle_status' => 'in_review',
-                ]);
+                ] + ($pending?->receipt_status === 'pending' ? [] : ['lifecycle_status' => 'in_review']));
 
                 $doc->participants()->syncWithoutDetaching([$target->id]);
 
@@ -1236,25 +1283,7 @@ class AdminPortalController extends Controller
             }
         });
 
-        $count = count($movedCodes);
-
-        $action = $this->recallService->record(
-            $admin,
-            'user.reassign_custody',
-            "Reassigned {$count} doc(s) from {$source->full_name} to {$target->full_name}",
-            ['documents' => $beforeDocs],
-            ['target_user_id' => $target->id, 'count' => $count],
-            true,
-            'user',
-            $source->id,
-        );
-
-        return $this->backToSection(
-            $returnSection,
-            "Reassigned {$count} active document(s) from {$source->full_name} to {$target->full_name} ({$target->office?->code}): ".implode(', ', array_slice($movedCodes, 0, 4)).($count > 4 ? '…' : ''),
-            null,
-            $action,
-        );
+        return $movedCodes;
     }
 
     /**
@@ -2284,9 +2313,12 @@ class AdminPortalController extends Controller
         ]);
 
         /** @var Document|null $doc */
-        $doc = Document::query()->find($id);
+        $doc = Document::query()->with('transactions')->find($id);
         if (! $doc) {
             return $this->backToSection('custody', null, 'Document was not found.');
+        }
+        if ($doc->latestTransaction()?->receipt_status === 'pending') {
+            return $this->backToSection('custody', null, 'This document is still on its way. Recall it first, or wait until it is received.');
         }
 
         $beforeDoc = [
@@ -2372,7 +2404,7 @@ class AdminPortalController extends Controller
 
             foreach ($documents as $doc) {
                 $eval = $this->stalledAlerts->evaluate($doc);
-                fputcsv($out, [
+                $this->csvRow($out, [
                     $doc->tracking_code,
                     $doc->title,
                     $doc->category?->name ?? 'Uncategorized',
@@ -2420,7 +2452,7 @@ class AdminPortalController extends Controller
             ]);
 
             foreach ($logs as $log) {
-                fputcsv($out, [
+                $this->csvRow($out, [
                     optional($log->occurred_at)->toIso8601String(),
                     $log->action,
                     $log->actor_name,
@@ -2434,6 +2466,13 @@ class AdminPortalController extends Controller
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
+    }
+
+    /** @param resource $out */
+    private function csvRow($out, array $cells): void
+    {
+        // A cell starting with one of these runs as a formula in Excel.
+        fputcsv($out, array_map(fn ($cell) => preg_match('/^[=+\-@\t\r]/', (string) $cell) ? "'{$cell}" : $cell, $cells));
     }
 
     private function resolveOrCreateAssignedOffice(
@@ -2658,7 +2697,8 @@ class AdminPortalController extends Controller
 
         /** @var User|null $user */
         $user = User::query()->with('office')->find($userId);
-        if (! $user || ! $user->active || ! $this->isAuthorizedAdmin($user)) {
+        $sameSession = $user && hash_equals(sha1($user->password), (string) $request->session()->get(self::SESSION_PASSWORD_KEY));
+        if (! $sameSession || ! $user->active || ! $this->isAuthorizedAdmin($user)) {
             $request->session()->forget(self::SESSION_KEY);
 
             return null;
@@ -2724,6 +2764,10 @@ class AdminPortalController extends Controller
             return $this->backToSection($returnSection, null, 'Admin action record was not found.');
         }
 
+        if ($admin->role !== 'ict_admin' && $history->admin_user_id !== $admin->id) {
+            return $this->backToSection($returnSection, null, 'Only a System Admin can undo another admin\'s action.');
+        }
+
         $result = $this->recallService->recall($admin, $history);
 
         return $result['ok']
@@ -2768,25 +2812,20 @@ class AdminPortalController extends Controller
         $now = now();
         $title = trim($validated['title']);
         $body = trim($validated['message']);
-        $anchorDocId = Document::query()->latest('updated_at')->value('id');
-
-        if ($anchorDocId) {
-            foreach ($recipients as $recipient) {
-                $nid = 'ntf-'.Str::uuid()->toString();
-                UserNotification::query()->create([
-                    'id' => $nid,
-                    'target_user_id' => $recipient->id,
-                    'target_office_id' => $recipient->office_id,
-                    'document_id' => $anchorDocId,
-                    'title' => $title,
-                    'content' => $body,
-                    'lock_screen_preview' => 'New notice from Admin.',
-                    'authenticated_detail' => $body,
-                    'received_at' => $now,
-                    'read' => false,
-                ]);
-                $notifIds[] = $nid;
-            }
+        foreach ($recipients as $recipient) {
+            $nid = 'ntf-'.Str::uuid()->toString();
+            UserNotification::query()->create([
+                'id' => $nid,
+                'target_user_id' => $recipient->id,
+                'target_office_id' => $recipient->office_id,
+                'title' => $title,
+                'content' => $body,
+                'lock_screen_preview' => 'New notice from Admin.',
+                'authenticated_detail' => $body,
+                'received_at' => $now,
+                'read' => false,
+            ]);
+            $notifIds[] = $nid;
         }
 
         $this->audit->record(
@@ -2903,28 +2942,19 @@ class AdminPortalController extends Controller
         ];
 
         $heldDocs = Document::query()
+            ->with('transactions')
             ->where('current_holder_id', $target->id)
             ->whereNotIn('lifecycle_status', ['approved', 'archived'])
             ->get();
-
-        $reassignedSnaps = [];
+        $reassignedSnaps = $heldDocs->map(fn (Document $d) => $d->only(['id', 'current_holder_id', 'current_office_id']))->all();
         $fallbackCustodian = User::query()
+            ->with('office')
             ->where('office_id', $target->office_id)
             ->where('id', '!=', $target->id)
             ->where('active', true)
+            ->orderByRaw("CASE WHEN role = 'unit_head' THEN 0 ELSE 1 END")
             ->first() ?? $admin;
-
-        foreach ($heldDocs as $doc) {
-            $reassignedSnaps[] = [
-                'id' => $doc->id,
-                'current_holder_id' => $doc->current_holder_id,
-                'current_office_id' => $doc->current_office_id,
-            ];
-            $doc->update([
-                'current_holder_id' => $fallbackCustodian->id,
-                'current_office_id' => $fallbackCustodian->office_id,
-            ]);
-        }
+        $this->moveCustody($admin, $target, $fallbackCustodian, $heldDocs, 'Account archived');
 
         $target->update([
             'active' => false,
@@ -2986,9 +3016,12 @@ class AdminPortalController extends Controller
         $userIds = User::query()->where('office_id', $source->id)->pluck('id')->all();
         $docIds = Document::query()->where('current_office_id', $source->id)->pluck('id')->all();
 
+        $txIds = RoutingTransaction::query()->where('to_office_id', $source->id)->where('receipt_status', 'pending')->pluck('id')->all();
+
         $beforeOffice = ['id' => $source->id, 'code' => $source->code, 'name' => $source->name];
 
-        DB::transaction(function () use ($source, $target, $userIds, $docIds): void {
+        DB::transaction(function () use ($source, $target, $userIds, $docIds, $txIds): void {
+            RoutingTransaction::query()->whereIn('id', $txIds)->update(['to_office_id' => $target->id]);
             if ($userIds !== []) {
                 User::query()->whereIn('id', $userIds)->update(['office_id' => $target->id]);
             }
@@ -3019,7 +3052,7 @@ class AdminPortalController extends Controller
             $admin,
             'office.merge',
             "Merged office {$source->code} into {$target->code}",
-            ['office' => $beforeOffice, 'user_ids' => $userIds, 'doc_ids' => $docIds],
+            ['office' => $beforeOffice, 'user_ids' => $userIds, 'doc_ids' => $docIds, 'tx_ids' => $txIds],
             ['target_office_id' => $target->id],
             true,
             'office',
@@ -3088,7 +3121,7 @@ class AdminPortalController extends Controller
             ? DocumentUnlockChallenge::query()->where('expires_at', '<', now()->subDay())->delete()
             : 0;
         $oldPushLogs = Schema::hasTable('push_delivery_logs')
-            ? PushDeliveryLog::query()->where('created_at', '<', now()->subDays(30))->delete()
+            ? PushDeliveryLog::query()->where('occurred_at', '<', now()->subDays(30))->delete()
             : 0;
 
         $summary = "Cleaned {$expiredChallenges} expired QR challenge(s) and {$oldPushLogs} old push log(s)";
@@ -3104,8 +3137,21 @@ class AdminPortalController extends Controller
         $validated = $request->validate([
             'version' => ['required', 'string', 'max:32'],
             'notes' => ['nullable', 'string', 'max:300'],
-            'apk' => ['required', 'file', 'max:153600'],
+            'apk' => ['required_without:apk_url', 'nullable', 'file', 'max:153600'],
+            'apk_url' => ['nullable', 'url:https', 'max:300'],
         ]);
+
+        if (! empty($validated['apk_url'])) {
+            SystemSetting::saveMany(['mobile_release' => json_encode([
+                'version' => trim($validated['version']),
+                'notes' => trim((string) ($validated['notes'] ?? '')),
+                'url' => $validated['apk_url'],
+                'uploaded_at' => now()->toIso8601String(),
+            ])], $admin->id);
+            $this->audit->record($admin, 'mobile_release_published', null, null, "Published Android app v{$validated['version']} as a download link.", 'Tracely Admin Portal');
+
+            return $this->backToSection('system', "Published Android app v{$validated['version']}.");
+        }
 
         $uploaded = $request->file('apk');
         if (! $uploaded || ! $uploaded->isValid() || ! str_ends_with(strtolower($uploaded->getClientOriginalName()), '.apk')) {
@@ -3137,6 +3183,7 @@ class AdminPortalController extends Controller
             'uploaded_at' => now()->toIso8601String(),
             'uploaded_by' => $admin->full_name,
         ];
+        SystemSetting::query()->where('key', 'mobile_release')->delete();
         File::put($metaFullPath, json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 
         $this->audit->record(
@@ -3162,28 +3209,27 @@ class AdminPortalController extends Controller
         return $this->backToSection('system', "Published Android APK v{$meta['version']} ({$meta['size_mb']} MB).");
     }
 
-    public function exportSystemBackup(Request $request): Response
+    public function exportSystemBackup(Request $request): StreamedResponse
     {
         $admin = $this->requireAdmin($request);
-        $payload = [
-            'exported_at' => now()->toIso8601String(),
-            'exported_by' => $admin->full_name,
-            'settings' => SystemSetting::allGovernanceSettings(),
-            'offices' => Office::query()->orderBy('code')->get()->toArray(),
-            'users' => User::query()->orderBy('employee_id')->get(['id', 'employee_id', 'full_name', 'email', 'position', 'office_id', 'role', 'active', 'approval_status', 'availability', 'created_at'])->toArray(),
-            'categories' => DocumentCategory::query()->orderBy('code')->get()->toArray(),
-            'sla_policies' => SlaPolicy::query()->get()->toArray(),
-            'documents_count' => Document::query()->count(),
-            'audit_logs_recent' => AuditLog::query()->orderByDesc('created_at')->limit(500)->get()->toArray(),
+        $this->audit->record($admin, 'system_backup_exported', null, null, 'Exported all records as JSON (without files).', 'Tracely Admin Portal');
+
+        $tables = [
+            'offices', 'schools', 'document_categories', 'sla_policies', 'system_settings', 'users', 'documents', 'document_participants',
+            'document_versions', 'routing_transactions', 'external_milestones', 'document_comments', 'routing_templates', 'user_notifications', 'audit_logs',
         ];
 
-        $this->audit->record($admin, 'system_backup_exported', null, null, 'Exported full system JSON backup.', 'Tracely Admin Portal');
-
-        $filename = 'tracely-backup-'.now()->format('Y-m-d-His').'.json';
-
-        return response(json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), 200, [
-            'Content-Type' => 'application/json',
-            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
-        ]);
+        return response()->streamDownload(function () use ($tables, $admin): void {
+            echo '{"exported_at":'.json_encode(now()->toIso8601String()).',"exported_by":'.json_encode($admin->full_name);
+            foreach ($tables as $table) {
+                echo ',"'.$table.'":[';
+                foreach (DB::table($table)->cursor() as $n => $row) {
+                    unset($row->password, $row->remember_token);
+                    echo ($n ? ',' : '').json_encode($row, JSON_UNESCAPED_SLASHES);
+                }
+                echo ']';
+            }
+            echo '}';
+        }, 'tracely-records-'.now()->format('Y-m-d-His').'.json', ['Content-Type' => 'application/json']);
     }
 }

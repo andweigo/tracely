@@ -126,7 +126,11 @@ export class RoutingTransaction extends BaseEntity {
   }
 
   public canBeAcknowledgedBy(actor: { id: string; office: { id: string } }): boolean {
-    return this.isPendingForOffice(actor.office.id) && this._fromUserId !== actor.id;
+    return (
+      this._receiptStatus === ReceiptStatus.PENDING &&
+      (this._toOffice.id === actor.office.id || this._toUserId === actor.id) &&
+      this._fromUserId !== actor.id
+    );
   }
 
   public canBeRecalledBy(actorId: string): boolean {

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -119,6 +120,51 @@ class Document extends Model
         return $this->transactions->contains(function (RoutingTransaction $tx) use ($userId): bool {
             return $tx->from_user_id === $userId || $tx->to_user_id === $userId;
         });
+    }
+
+    /** Short code printed under the QR for when scanning fails. Unlike the tracking number, it can't be guessed. */
+    public function receiveCode(): string
+    {
+        return strtoupper(substr($this->qr_token, 0, 4).'-'.substr($this->qr_token, 4, 4));
+    }
+
+    public function matchesSlipCode(string $code): bool
+    {
+        $clean = strtolower(preg_replace('/[^A-Za-z0-9]/', '', $code) ?? '');
+
+        return $this->qr_token !== '' && (hash_equals(strtolower($this->qr_token), $clean)
+            || hash_equals(strtolower(substr($this->qr_token, 0, 8)), $clean));
+    }
+
+    /** Same rules as AccessPolicyService::authorizeFullCustody, as a query, so lists never load every document. */
+    public function scopeVisibleTo(Builder $query, User $actor): Builder
+    {
+        $participant = fn (Builder $q) => $q
+            ->where('origin_user_id', $actor->id)
+            ->orWhere('current_holder_id', $actor->id)
+            ->orWhereHas('participants', fn ($p) => $p->where('users.id', $actor->id))
+            ->orWhereHas('transactions', fn ($t) => $t->where('from_user_id', $actor->id)->orWhere('to_user_id', $actor->id));
+        $office = fn (Builder $q) => $q
+            ->where('origin_office_id', $actor->office_id)
+            ->orWhere('current_office_id', $actor->office_id)
+            ->orWhereHas('transactions', fn ($t) => $t->where('from_office_id', $actor->office_id)->orWhere('to_office_id', $actor->office_id));
+
+        return $query->where(function (Builder $q) use ($actor, $participant, $office): void {
+            $q->where($participant);
+            if ($actor->role === 'records_officer') {
+                $q->orWhere('confidentiality_tier', 'standard_internal');
+            }
+            $tiers = $actor->role === 'unit_head' ? ['standard_internal', 'restricted'] : ['standard_internal'];
+            $q->orWhere(fn (Builder $o) => $o->whereIn('confidentiality_tier', $tiers)->where($office));
+        });
+    }
+
+    /** Open documents first, then the newest finished ones. */
+    public function scopeOpenFirst(Builder $query): Builder
+    {
+        return $query
+            ->orderByRaw("CASE WHEN lifecycle_status IN ('approved', 'archived') THEN 1 ELSE 0 END")
+            ->orderByDesc('created_at');
     }
 
     public function latestTransaction(): ?RoutingTransaction

@@ -278,6 +278,12 @@ export const OpaqueQrModal: React.FC<{
             </div>
             <div className="qr-slip-code-label">Tracking Code</div>
             <div className="mono qr-slip-code-value">{trackingCode}</div>
+            {docRecord?.receiveCode ? (
+              <>
+                <div className="qr-slip-code-label">Receive Code</div>
+                <div className="mono qr-slip-code-value">{docRecord.receiveCode}</div>
+              </>
+            ) : null}
           </div>
 
           <div className="qr-slip-info-col">
@@ -360,8 +366,8 @@ export const OpaqueQrModal: React.FC<{
         </div>
         <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
           The recipient receives a sealed QR card only — title, notes, and attached files stay
-          hidden until they scan this QR code (or upload the QR PNG / enter{' '}
-          <strong className="mono">{trackingCode}</strong> from this slip).
+          hidden until they scan this QR code (or enter{' '}
+          <strong className="mono">{docRecord?.receiveCode || 'the receive code'}</strong> from this slip).
         </div>
         <div
           className="mono"
@@ -474,6 +480,12 @@ export const BatchQrSlipsModal: React.FC<{
                     </div>
                     <div className="qr-slip-code-label">Tracking Code</div>
                     <div className="mono qr-slip-code-value">{docRecord.trackingCode}</div>
+                    {docRecord.receiveCode ? (
+                      <>
+                        <div className="qr-slip-code-label">Receive Code</div>
+                        <div className="mono qr-slip-code-value">{docRecord.receiveCode}</div>
+                      </>
+                    ) : null}
                   </div>
 
                   <div className="qr-slip-info-col">
@@ -729,7 +741,7 @@ export const QrTokenEntryModal: React.FC<{
       setError(
         err instanceof Error
           ? err.message
-          : 'Unable to verify this code. Check the tracking code or QR token and try again.',
+          : 'Unable to verify this code. Check the receive code or QR token and try again.',
       );
     }
   };
@@ -741,14 +753,14 @@ export const QrTokenEntryModal: React.FC<{
       title="Enter QR Token / Code"
       subtitle={
         expectedTrackingCode
-          ? `Enter the Tracking Code or QR token from the sender's routing slip to verify and unlock access`
-          : 'Enter a Tracking Code (e.g. TRC-2026-000142) or opaque Tracely QR token to verify custody and unlock access'
+          ? `Enter the Receive Code or QR token from the sender's routing slip to verify and unlock access`
+          : 'Enter a Receive Code (e.g. 9F4A-8B12) or opaque Tracely QR token to verify custody and unlock access'
       }
     >
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div className="field-group">
           <label className="field-label" htmlFor="manual-qr-input">
-            Opaque QR Payload or Tracking Code
+            QR Payload or Receive Code
           </label>
           <input
             id="manual-qr-input"
@@ -759,10 +771,10 @@ export const QrTokenEntryModal: React.FC<{
               setToken(e.target.value);
               if (error) setError(null);
             }}
-            placeholder="e.g. TRC-2026-000142 or TRC-QR:DOC:..."
+            placeholder="e.g. 9F4A-8B12 or TRC-QR:DOC:..."
           />
           <span className="field-hint">
-            Accepts Tracking Code (<span className="mono">TRC-2026-000142</span>), full QR
+            Accepts the slip's Receive Code (<span className="mono">9F4A-8B12</span>), full QR
             payload (<span className="mono">TRC-QR:DOC:...</span>), or raw QR token.
           </span>
         </div>

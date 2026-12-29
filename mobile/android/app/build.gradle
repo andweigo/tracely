@@ -72,6 +72,10 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+def releaseKey = new Properties()
+def releaseKeyFile = rootProject.file('keystore.properties')
+if (releaseKeyFile.exists()) releaseKeyFile.withInputStream { releaseKey.load(it) }
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -82,8 +86,8 @@ android {
         applicationId "ph.gov.deped.orientalmindoro.doctrack"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 13
-        versionName "1.0.12"
+        versionCode 14
+        versionName "1.0.13"
     }
     signingConfigs {
         debug {
@@ -92,15 +96,23 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            if (releaseKey.isEmpty()) return
+            storeFile file(releaseKey['storeFile'])
+            storePassword releaseKey['storePassword']
+            keyAlias releaseKey['keyAlias']
+            keyPassword releaseKey['keyPassword']
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // The debug key is public, so anyone could sign a fake update with it.
+            // Create android/keystore.properties before sharing the app (see mobile/README.md).
+            if (releaseKey.isEmpty()) logger.warn('Release build is signed with the public debug key: fine for a demo, not for real use.')
+            signingConfig releaseKey.isEmpty() ? signingConfigs.debug : signingConfigs.release
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }

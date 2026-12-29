@@ -2,13 +2,17 @@
 
 namespace App\Providers;
 
+use App\Support\DatabaseFiles;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use League\Flysystem\Filesystem;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -30,6 +34,13 @@ class AppServiceProvider extends ServiceProvider
         if (str_starts_with((string) config('app.url'), 'https://')) {
             URL::forceScheme('https');
         }
+
+        // shortcut: files live in the database (fine up to about 5 GB), for hosts that wipe their disk; use an S3 disk past that.
+        Storage::extend('database', function ($app, array $config): FilesystemAdapter {
+            $adapter = new DatabaseFiles;
+
+            return new FilesystemAdapter(new Filesystem($adapter, $config), $adapter, $config);
+        });
 
         View::addNamespace('admin', [
             base_path('../admin/views'),
@@ -61,7 +72,7 @@ class AppServiceProvider extends ServiceProvider
 
             return [
                 Limit::perMinute(5)->by('reg-min:'.$ip),
-                Limit::perHour(20)->by('reg-hr:'.$ip),
+                Limit::perHour(60)->by('reg-hr:'.$ip),
             ];
         });
 
@@ -110,12 +121,6 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('auth-registration-status', function (Request $request): Limit {
             return Limit::perMinute(30)->by((string) $request->ip());
-        });
-
-        RateLimiter::for('realtime-stream', function (Request $request): Limit {
-            $actorKey = (string) ($request->user()?->id ?? 'guest');
-
-            return Limit::perMinute(20)->by('sse:'.$actorKey.'|'.$request->ip());
         });
 
         RateLimiter::for('mobile-download-page', function (Request $request): Limit {

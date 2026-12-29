@@ -28,6 +28,7 @@ import {
   DocumentRecord,
   RoutingTemplate,
 } from '../domain/types';
+import { FILE_TOO_LARGE_MESSAGE, MAX_UPLOAD_BYTES } from '../services/webApiClient';
 import { useWebApp } from '../state/WebAppContext';
 import {
   BatchQrSlipsModal,
@@ -161,6 +162,7 @@ export const SendPage: React.FC = () => {
     deleteRoutingTemplate,
     createDesktopPairSession,
     checkDesktopPairStatus,
+    getDesktopPairFile,
     openDocument,
     isBusy,
     notify,
@@ -275,11 +277,15 @@ export const SendPage: React.FC = () => {
       if (valid.length < incoming.length) {
         notify('error', 'Only PDF and image files (PNG, JPG, WebP) can be uploaded.');
       }
-      if (valid.length === 0) return;
+      if (valid.some((file) => file.size > MAX_UPLOAD_BYTES)) {
+        notify('error', FILE_TOO_LARGE_MESSAGE);
+      }
+      const accepted = valid.filter((file) => file.size <= MAX_UPLOAD_BYTES);
+      if (accepted.length === 0) return;
       setPickedFiles((prev) => {
         const seen = new Set(prev.map((item) => item.id));
         const additions: PickedWebFile[] = [];
-        for (const file of valid) {
+        for (const file of accepted) {
           const id = `${file.name}-${file.size}-${file.lastModified}`;
           if (!seen.has(id)) {
             seen.add(id);
@@ -403,6 +409,10 @@ export const SendPage: React.FC = () => {
       setCheckingPair(true);
       try {
         const status = await checkDesktopPairStatus(pairToken);
+        if (status.attached) {
+          const photo = await getDesktopPairFile(pairToken, status.fileName ?? 'phone-photo.jpg');
+          if (photo) stageChosenFiles([photo]);
+        }
         setPairStatus(status);
       } catch {
         // Ignore transient polling error
@@ -410,7 +420,7 @@ export const SendPage: React.FC = () => {
         setCheckingPair(false);
       }
     },
-    [checkDesktopPairStatus],
+    [checkDesktopPairStatus, getDesktopPairFile, stageChosenFiles],
   );
 
   useEffect(() => {
@@ -1566,7 +1576,7 @@ export const SendPage: React.FC = () => {
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800, color: 'var(--emerald-text)' }}>
-                  <CheckCircle2 size={15} /> Photo Attached from Mobile
+                  <CheckCircle2 size={15} /> Photo added to this draft
                 </div>
                 <div style={{ fontSize: 12, marginTop: 4 }}>
                   {pairStatus.fileName ?? 'Sanitized mobile capture'}

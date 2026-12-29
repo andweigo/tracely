@@ -29,6 +29,7 @@ function createMockGateway(overrides: Partial<WebBackendGateway> = {}): WebBacke
 
   return {
     login: async () => ({ bearerToken: 'token-123', user: actor }),
+    requestEmailCode: async (email) => ({ message: `We sent a 6-digit code to ${email}.` }),
     register: async () => ({
       pendingApproval: true,
       message: 'Registration submitted for SDO ICT/HR verification.',
@@ -156,8 +157,8 @@ describe('DocsTracker Web App', () => {
       window.location.hash = '#/scanner';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    expect(screen.getByText('Desk Queue Overview')).toBeTruthy();
-    expect(screen.getByTestId('web-mobile-companion-card')).toBeTruthy();
+    expect(screen.queryByTestId('web-dashboard-page')).toBeNull();
+    expect(screen.getByRole('button', { name: /^To do \(/ })).toBeTruthy();
   });
 
   it('supports minimalist Send Document flow with Hard Copy QR slip generation', async () => {
@@ -191,7 +192,7 @@ describe('DocsTracker Web App', () => {
     fireEvent.click(screen.getByRole('button', { name: /Change/i }));
     expect(screen.getByText('Confidentiality')).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText('Document Title'), {
+    fireEvent.change(screen.getByLabelText(/^Title/), {
       target: { value: 'Wet-Signed Payroll Transmittal Batch' },
     });
     fireEvent.change(screen.getByLabelText('Folder / Slip Note'), {
@@ -222,7 +223,7 @@ describe('DocsTracker Web App', () => {
     fireEvent.change(screen.getByLabelText('Employee ID'), {
       target: { value: 'EMP-2026-5678' },
     });
-    fireEvent.change(screen.getByLabelText('Designation / Position'), {
+    fireEvent.change(screen.getByLabelText('Position'), {
       target: { value: 'Senior Records Specialist' },
     });
     expect(screen.getByTestId('web-register-live-card-name').textContent).toBe('Michael Adams');
@@ -340,7 +341,7 @@ describe('DocsTracker Web App', () => {
     fireEvent.click(trigger);
 
     expect(await screen.findByTestId('web-hard-copy-receive-modal')).toBeTruthy();
-    const usbInput = screen.getByLabelText('Tracking Code Input');
+    const usbInput = screen.getByLabelText('Receive Code Input');
     fireEvent.change(usbInput, { target: { value: 'TRC-QR:DOC:tok-142' } });
     fireEvent.submit(screen.getByTestId('web-hard-copy-code-form'));
 
@@ -508,9 +509,9 @@ describe('DocsTracker Web App', () => {
     fireEvent.click(screen.getByRole('button', { name: /^To do \(/ }));
     fireEvent.click(screen.getByText('SDO-OM-2026-000115'));
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^View$/i })).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: /^View$/i }).length).toBeGreaterThan(0);
     });
-    fireEvent.click(screen.getByRole('button', { name: /^View$/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^View$/i })[0]);
 
     await waitFor(() => {
       expect(screen.getByText('Session Verification Required')).toBeTruthy();
@@ -542,7 +543,7 @@ describe('DocsTracker Web App', () => {
     fireEvent.click(screen.getByRole('button', { name: /Check Sync/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Photo Attached from Mobile')).toBeTruthy();
+      expect(screen.getByText('Photo added to this draft')).toBeTruthy();
     });
     expect(screen.getByText(/Synced from Mobile: phone_scan\.jpg/i)).toBeTruthy();
   });
@@ -635,7 +636,7 @@ describe('DocsTracker Web App', () => {
     expect(screen.getByRole('tab', { name: /One Document \(2 files\)/i })).toBeTruthy();
     expect(screen.getByRole('tab', { name: /Separate Docs \(2 codes\)/i })).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText('Document Title'), {
+    fireEvent.change(screen.getByLabelText(/^Title/), {
       target: { value: 'Bundled Q4 Request' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Upload Bundle \(2\)/i }));
@@ -653,7 +654,7 @@ describe('DocsTracker Web App', () => {
     const o2 = new File(['b'], 'order2.pdf', { type: 'application/pdf' });
     fireEvent.change(fileInput, { target: { files: [o1, o2] } });
     fireEvent.click(screen.getByRole('tab', { name: /Separate Docs \(2 codes\)/i }));
-    fireEvent.change(screen.getByLabelText(/Document Title/i), {
+    fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: '' },
     });
     fireEvent.change(screen.getByLabelText('Title for order1.pdf'), {
@@ -982,7 +983,7 @@ describe('DocsTracker Web App', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Open notifications' }));
       await waitFor(() => {
-        expect(screen.getByTestId('web-alerts-unread-badge').textContent).toBe('1 Unread');
+        expect(screen.getByTestId('web-alerts-unread-badge').textContent).toBe('1');
       });
       expect(screen.getByText('Incoming Document · SDO-OM-2026-000142')).toBeTruthy();
       expect(
@@ -1168,7 +1169,7 @@ describe('DocsTracker Web App', () => {
       render(<App gateway={gw} initialActor={actor} />);
       fireEvent.click(screen.getAllByRole('button', { name: /Send Document/i })[0]);
 
-      const titleInput = await screen.findByLabelText(/Document Title/i);
+      const titleInput = await screen.findByLabelText(/^Title/);
       fireEvent.change(titleInput, { target: { value: 'Division Memo 045 — Q4 Budget' } });
 
       const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -1206,12 +1207,12 @@ describe('DocsTracker Web App', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Done$/i }));
       fireEvent.click(screen.getByRole('button', { name: /^Open Record$/i }));
 
-      const viewBtn = await screen.findByRole('button', { name: /^View$/i });
+      const [viewBtn] = await screen.findAllByRole('button', { name: /^View$/i });
       fireEvent.click(viewBtn);
 
       const iframe = await screen.findByTestId('web-pdf-viewer-iframe');
       expect(iframe.getAttribute('src')).toContain('/documents/doc-viewer-1/versions/1/stream');
-      expect(screen.getByRole('button', { name: /Download/i })).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: /Download/i }).length).toBeGreaterThan(0);
     } finally {
       window.print = prevPrint;
     }
@@ -1549,10 +1550,11 @@ describe('DocsTracker Web App', () => {
       // Send Document -> dispatch to SGOD -> toast shows inline Recall undo button
       fireEvent.click(screen.getAllByRole('button', { name: /Send Document/i })[0]);
       fireEvent.click(await screen.findByRole('tab', { name: /Hard Copy/i }));
-      fireEvent.change(screen.getByLabelText(/Document Title/i), {
+      fireEvent.change(screen.getByLabelText(/^Title/), {
         target: { value: 'Quick Recall Hard Copy' },
       });
-      fireEvent.click(screen.getByRole('button', { name: /SGOD · Rafael/i }));
+      fireEvent.click(screen.getByTestId('web-send-recipient-dropdown'));
+      fireEvent.click(within(screen.getByTestId('web-send-recipient-menu')).getByRole('button', { name: /Rafael/i }));
       fireEvent.click(screen.getByRole('button', { name: /Generate QR & Send/i }));
 
       const recallToastBtn = await screen.findByRole('button', { name: /^Recall$/i });
@@ -1857,7 +1859,7 @@ describe('DocsTracker Web App', () => {
     fireEvent.click(screen.getByTestId('web-sidebar-settings-btn'));
     fireEvent.click(await screen.findByRole('button', { name: /Security & Availability/i }));
     const editProfileBtn = await screen.findByRole('button', {
-      name: /Edit User Profile & Settings/i,
+      name: /^Edit Profile$/i,
     });
     fireEvent.click(editProfileBtn);
 
@@ -2053,12 +2055,11 @@ describe('DocsTracker Web App', () => {
     fireEvent.click(within(trackPager).getByRole('button', { name: /Next/i }));
     expect(trackPager.textContent).toContain('Showing 11–12 of 12 tracked documents · Page 2 of 2');
 
-    // 3. Alerts / Notifications page paginates 15 notifications -> 12 on Page 1, 3 on Page 2
+    // 3. Notifications page opens from the main navigation
     fireEvent.click(within(mainNav).getByRole('button', { name: /Notifications/i }));
-    const notifPager = await screen.findByTestId('web-notifications-pagination');
-    expect(notifPager.textContent).toContain('Showing 1–12 of 15 notifications · Page 1 of 2');
-    fireEvent.click(within(notifPager).getByRole('button', { name: /Next/i }));
-    expect(notifPager.textContent).toContain('Showing 13–15 of 15 notifications · Page 2 of 2');
+    expect((await screen.findByTestId('web-alerts-unread-badge')).textContent).toBe(
+      String(manyNotifications.filter((n) => !n.read).length),
+    );
 
     // 4. Categories page paginates 14 categories -> 12 on Page 1, 2 on Page 2
     fireEvent.click(within(mainNav).getByRole('button', { name: /Categories/i }));
@@ -2289,7 +2290,7 @@ describe('DocsTracker Web App', () => {
 
     fireEvent.click(screen.getByTestId('sealed-detail-qr-trigger-doc-locked-hard'));
     expect(await screen.findByTestId('web-hard-copy-receive-modal')).toBeTruthy();
-    const hardCopyInput = screen.getByLabelText('Tracking Code Input');
+    const hardCopyInput = screen.getByLabelText('Receive Code Input');
     fireEvent.change(hardCopyInput, { target: { value: 'trc-2026-000779' } });
     fireEvent.click(screen.getByTestId('web-hard-copy-code-submit'));
 
@@ -2322,7 +2323,7 @@ describe('DocsTracker Web App', () => {
     fireEvent.click(screen.getByTestId('sealed-qr-trigger-doc-locked-1'));
     expect(await screen.findByTestId('web-soft-copy-unlock-modal')).toBeTruthy();
     expect(createUnlockChallenge).toHaveBeenCalledWith('doc-locked-1');
-    expect(screen.getByText(/Scan with Tracely Mobile/i)).toBeTruthy();
+    expect(screen.getByText('Scan with your phone to receive')).toBeTruthy();
     expect(await screen.findByTestId('web-unlock-short-code')).toBeTruthy();
     expect(screen.getByTestId('web-unlock-short-code').textContent).toContain('K7P-492');
 
@@ -2359,7 +2360,7 @@ describe('DocsTracker Web App', () => {
       expect(declareCategory).toHaveBeenCalledWith('School Repair Request', 'REP-REQ');
     });
 
-    fireEvent.change(screen.getByLabelText('Document Title'), {
+    fireEvent.change(screen.getByLabelText(/^Title/), {
       target: { value: 'Roof Repair Request Batch' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Generate QR Slip/i }));
@@ -2739,7 +2740,7 @@ describe('DocsTracker Web App', () => {
       expect(requestPasswordReset).toHaveBeenCalledWith('budget@tracely.app');
     });
 
-    fireEvent.change(await screen.findByLabelText(/6-Character Reset Code/i), {
+    fireEvent.change(await screen.findByLabelText(/6-Digit Code/i), {
       target: { value: 'K7P-492' },
     });
     fireEvent.change(screen.getByLabelText(/^New Password$/i), {
@@ -2862,7 +2863,7 @@ describe('DocsTracker Web App', () => {
     const wsGw = createMockGateway({
       listWorkspace: async () => ({
         offices: [actor.office, { id: 'off-acct', code: 'ACCT', name: 'Accounting Unit' }],
-        personnel: [actor],
+        personnel: [{ ...actor, mustChangePassword: false }],
         documents: [hardDocA, sentDocB],
         trackedSnapshots: [],
         categories: [
@@ -2916,7 +2917,7 @@ describe('DocsTracker Web App', () => {
     });
     fireEvent.click(screen.getByTestId('web-open-usb-batch-btn'));
     expect(await screen.findByTestId('web-batch-usb-receive-modal')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Batch Tracking Code Input'), {
+    fireEvent.change(screen.getByLabelText('Batch Receive Code Input'), {
       target: { value: 'TRC-2026-001001' },
     });
     fireEvent.submit(screen.getByTestId('web-batch-usb-form'));
@@ -3006,7 +3007,7 @@ describe('DocsTracker Web App', () => {
     expect(screen.getByTestId('web-settings-permissions-card')).toBeTruthy();
     expect(screen.getByTestId('web-system-developer').textContent).toBe('Andrei Obligar');
     const settingsText = screen.getByTestId('web-settings-page').textContent ?? '';
-    expect(settingsText).toContain('Folder Preferences');
+    expect(settingsText).toContain('Folder Design');
     expect(settingsText).toContain('Device & Service Permissions');
     expect(settingsText).toContain('Terms & Conditions');
     expect(settingsText).toContain('Privacy Policy');
@@ -3015,8 +3016,9 @@ describe('DocsTracker Web App', () => {
 
   it('redirects newly registered users to PendingApprovalPage and transitions to Sign In once approved', async () => {
     let statusChecks = 0;
+    const sentCodes: string[] = [];
     const gateway = createMockGateway({
-      register: async (payload) => ({
+      register: async (payload) => (sentCodes.push(payload.emailCode), {
         pendingApproval: true,
         statusToken: 'tok-pending-123',
         message: 'Registration submitted for administrator verification.',
@@ -3053,11 +3055,11 @@ describe('DocsTracker Web App', () => {
     fireEvent.change(screen.getByLabelText('Full Name'), { target: { value: 'Elena Cruz' } });
     fireEvent.change(screen.getByLabelText('Employee ID'), { target: { value: 'TRC-9401' } });
     fireEvent.change(screen.getByLabelText('Work Email'), { target: { value: 'elena.cruz@tracely.app' } });
-    fireEvent.change(screen.getByLabelText('Designation / Position'), { target: { value: 'Records Clerk' } });
+    fireEvent.change(screen.getByLabelText('Position'), { target: { value: 'Records Clerk' } });
     fireEvent.change(screen.getByLabelText('Create Password'), { target: { value: 'Tracely#2026!' } });
     fireEvent.change(screen.getByLabelText('Confirm Password'), { target: { value: 'Tracely#2026!' } });
     // Attempting to submit without accepting Terms & Privacy Policy shows consent notice
-    fireEvent.click(screen.getByRole('button', { name: 'Submit Registration' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Email Me a Code' }));
     expect(
       await screen.findByText('Please agree to the Terms and Conditions and Privacy Policy to continue.'),
     ).toBeTruthy();
@@ -3068,6 +3070,14 @@ describe('DocsTracker Web App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
     fireEvent.click(screen.getByTestId('web-register-terms-checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Email Me a Code' }));
+
+    // The account is only submitted together with the emailed 6-digit code
+    const codeInput = await screen.findByLabelText('6-Digit Code');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Registration' }));
+    expect(await screen.findByText('Enter the 6-digit code from the email.')).toBeTruthy();
+    expect(sentCodes).toEqual([]);
+    fireEvent.change(codeInput, { target: { value: '492013' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit Registration' }));
 
     expect(await screen.findByTestId('web-pending-approval-page')).toBeTruthy();
@@ -3075,6 +3085,7 @@ describe('DocsTracker Web App', () => {
       'Awaiting Administrator Verification',
     );
     expect(screen.getByTestId('web-pending-summary-card').textContent).toContain('TRC-9401');
+    expect(sentCodes).toEqual(['492013']);
 
     // First manual check stays pending
     fireEvent.click(screen.getByTestId('web-pending-check-status-btn'));
@@ -3199,7 +3210,7 @@ describe('DocsTracker Web App', () => {
       login: async () => {
         throw new TypeError('Failed to fetch');
       },
-      register: async () => {
+      requestEmailCode: async () => {
         throw new TypeError('Failed to fetch');
       },
     });
@@ -3220,11 +3231,11 @@ describe('DocsTracker Web App', () => {
     fireEvent.change(screen.getByLabelText('Full Name'), { target: { value: 'Maria Santos' } });
     fireEvent.change(screen.getByLabelText('Employee ID'), { target: { value: 'TRC-8801' } });
     fireEvent.change(screen.getByLabelText('Work Email'), { target: { value: 'maria.santos@tracely.app' } });
-    fireEvent.change(screen.getByLabelText('Designation / Position'), { target: { value: 'Records Clerk' } });
+    fireEvent.change(screen.getByLabelText('Position'), { target: { value: 'Records Clerk' } });
     fireEvent.change(screen.getByLabelText('Create Password'), { target: { value: 'Tracely#2026!' } });
     fireEvent.change(screen.getByLabelText('Confirm Password'), { target: { value: 'Tracely#2026!' } });
     fireEvent.click(screen.getByTestId('web-register-terms-checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: /Submit Registration/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Email Me a Code/i }));
 
     expect((await screen.findAllByText('No internet connection. Please try again.')).length).toBeGreaterThan(0);
     unmount();

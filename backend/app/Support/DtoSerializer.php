@@ -78,8 +78,8 @@ class DtoSerializer
             'office' => self::office($user->office),
             'role' => $user->role,
             'email' => $user->email,
-            'availability' => $user->availability,
-            'availability_until' => $user->availability_until?->toIso8601String(),
+            'availability' => $user->currentAvailability(),
+            'availability_until' => $user->availability_until?->isPast() ? null : $user->availability_until?->toIso8601String(),
             'delegate_id' => $user->delegate_id,
             'active' => (bool) $user->active,
             'approval_status' => $user->approval_status ?? 'approved',
@@ -291,6 +291,7 @@ class DtoSerializer
                     ? $doc->tracking_code
                     : self::maskTrackingCode($doc->tracking_code),
                 'qr_token' => '',
+                'receive_code' => '',
                 'title' => $revealAfterScan ? $doc->title : 'Sealed Incoming Document',
                 'category_id' => $doc->category_id,
                 'category_name' => $revealAfterScan
@@ -326,6 +327,7 @@ class DtoSerializer
             'attachment_count' => $attachmentCount,
             'tracking_code' => $doc->tracking_code,
             'qr_token' => $doc->qr_token,
+            'receive_code' => $doc->receiveCode(),
             'title' => $doc->title,
             'category_id' => $doc->category_id,
             'category_name' => $doc->category?->name ?? 'General',

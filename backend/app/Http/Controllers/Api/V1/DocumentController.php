@@ -21,6 +21,9 @@ use Symfony\Component\HttpFoundation\Response;
 
 class DocumentController extends Controller
 {
+    // shortcut: lists show open documents plus the newest finished ones up to this many; add paging in the apps when an office passes it.
+    private const LIST_LIMIT = 300;
+
     public function __construct(
         private readonly AccessPolicyService $policy,
         private readonly DocumentWorkflowService $workflow,
@@ -48,7 +51,8 @@ class DocumentController extends Controller
                 'transactions.toOffice',
                 'externalMilestones',
             ])
-            ->orderByDesc('created_at');
+            ->visibleTo($actor)
+            ->openFirst();
 
         $status = trim((string) $request->query('status', ''));
         if ($status !== '' && in_array($status, ['registered', 'in_transit', 'in_review', 'returned_for_revision', 'approved', 'archived'], true)) {
@@ -65,26 +69,19 @@ class DocumentController extends Controller
             $query->where('category_id', $categoryId);
         }
 
-        $search = mb_strtolower(trim((string) $request->query('q', '')));
+        $search = trim((string) $request->query('q', ''));
+        if ($search !== '') {
+            $like = '%'.addcslashes(mb_strtolower($search), '%_\\').'%';
+            $query->where(fn ($q) => $q
+                ->whereRaw('LOWER(title) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(tracking_code) LIKE ?', [$like]));
+        }
 
         $docs = $query
+            ->limit(self::LIST_LIMIT)
             ->get()
             ->filter(fn (Document $doc): bool => $this->policy->authorizeFullCustody($actor, $doc)['allowed'])
             ->map(fn (Document $doc) => DtoSerializer::document($doc, $actor, $this->policy));
-
-        if ($search !== '') {
-            $docs = $docs->filter(function (array $dto) use ($search): bool {
-                $haystack = mb_strtolower(implode(' ', [
-                    (string) ($dto['tracking_code'] ?? ''),
-                    (string) ($dto['title'] ?? ''),
-                    (string) ($dto['category_name'] ?? ''),
-                    (string) ($dto['origin_office']['code'] ?? ''),
-                    (string) ($dto['current_office']['code'] ?? ''),
-                ]));
-
-                return str_contains($haystack, $search);
-            });
-        }
 
         $docs = $docs->values();
         $perPageRaw = $request->query('per_page');
@@ -128,14 +125,18 @@ class DocumentController extends Controller
                 'transactions.toOffice',
                 'externalMilestones',
             ])
-            ->orderByDesc('created_at')
+            ->where(fn ($q) => $q->visibleTo($actor)->orWhere(fn ($o) => $o
+                ->where('confidentiality_tier', 'restricted')
+                ->where(fn ($r) => $r
+                    ->where('origin_office_id', $actor->office_id)
+                    ->orWhere('current_office_id', $actor->office_id)
+                    ->orWhereHas('transactions', fn ($t) => $t->where('from_office_id', $actor->office_id)->orWhere('to_office_id', $actor->office_id)))))
+            ->openFirst()
+            ->limit(self::LIST_LIMIT)
             ->get();
 
         $snapshots = [];
         foreach ($docs as $doc) {
-            if (! $doc->involvesOffice($actor->office_id) && $actor->role !== 'records_officer') {
-                continue;
-            }
             $snap = DtoSerializer::trackingSnapshot($actor, $doc, $this->policy);
             if ($snap !== null) {
                 $snapshots[] = $snap;
@@ -190,10 +191,10 @@ class DocumentController extends Controller
     public function update(string $id, Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'title' => ['sometimes', 'string', 'min:3', 'max:240'],
+            'title' => ['sometimes', 'string', 'min:3', 'max:140'],
             'category_id' => ['sometimes', 'string', 'max:64'],
             'confidentiality_tier' => ['sometimes', 'in:standard_internal,restricted,confidential'],
-            'physical_reference' => ['nullable', 'string', 'max:120'],
+            'physical_reference' => ['nullable', 'string', 'max:80'],
             'physical_page_count' => ['nullable', 'integer', 'min:1', 'max:5000'],
         ]);
 
@@ -225,7 +226,7 @@ class DocumentController extends Controller
             'recipient_user_id' => ['nullable', 'string', 'max:64'],
             'remarks' => ['nullable', 'string', 'max:1000'],
             'route_to_delegate_if_on_leave' => ['nullable'],
-            'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:25600'],
+            'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:'.config('app.max_upload_kb')],
         ]);
 
         /** @var User $actor */
@@ -404,7 +405,7 @@ class DocumentController extends Controller
             'file_name' => ['nullable', 'string', 'min:1', 'max:180'],
             'change_type' => ['nullable', 'in:initial,signed,revised,endorsed,supporting_attachment'],
             'sha256_checksum' => ['nullable', 'string', 'size:64', 'regex:/^[0-9a-fA-F]{64}$/'],
-            'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:25600'],
+            'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:'.config('app.max_upload_kb')],
         ]);
 
         /** @var User $actor */
@@ -435,7 +436,7 @@ class DocumentController extends Controller
         if ($this->policy->requiresReceiptBeforeFileAccess($actor, $doc)) {
             throw new ApiDomainException(
                 'RECEIPT_REQUIRED_BEFORE_ACCESS',
-                'Scan the routing QR code or enter the document tracking code to confirm receipt before viewing or accessing this document.',
+                'Scan the routing QR code or type its receive code to confirm receipt before viewing or accessing this document.',
                 403,
             );
         }
@@ -579,7 +580,7 @@ class DocumentController extends Controller
         if ($this->policy->requiresReceiptBeforeFileAccess($actor, $doc)) {
             throw new ApiDomainException(
                 'RECEIPT_REQUIRED_BEFORE_ACCESS',
-                'Scan the routing QR code or enter the document tracking code to confirm receipt before viewing attached proof files.',
+                'Scan the routing QR code or type its receive code to confirm receipt before viewing attached proof files.',
                 403,
             );
         }
