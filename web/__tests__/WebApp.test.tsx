@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from '../src/App';
+import { CompleteDocumentModal } from '../src/components/Modals';
 import FuseButton from '../src/components/FuseButton';
 import { parseOpaqueQrToken, WebBackendGateway } from '../src/domain/qrPolicy';
 import { formatDisplayFileName, normalizeUploadFileName } from '../src/utils/formatters';
@@ -1767,11 +1768,12 @@ describe('DocsTracker Web App', () => {
       ]);
     });
 
-    // Finalize document -> Approved & Released
-    fireEvent.click(screen.getByRole('button', { name: /Approve \/ Archive/i }));
-    fireEvent.click(await screen.findByRole('button', { name: /Mark Approved & Released/i }));
+    // Finalize own document -> only Archive is offered
+    expect(screen.queryByRole('button', { name: /Approve \/ Archive/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Archive$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Archive Document$/i }));
     await waitFor(() => {
-      expect(completedStatus).toBe('approved');
+      expect(completedStatus).toBe('archived');
       expect(screen.getByTestId('doc-finalized-banner')).toBeTruthy();
     });
 
@@ -1795,6 +1797,16 @@ describe('DocsTracker Web App', () => {
         { code: 'CASHIER', name: 'Cashier & Disbursement Unit' },
       ]);
     });
+  });
+
+  it('offers only Archive to the person who created the document', async () => {
+    const onComplete = vi.fn(async () => {});
+    const doc = { id: 'doc-own', trackingCode: 'TRC-1', title: 'My memo' } as DocumentRecord;
+    render(<CompleteDocumentModal open document={doc} canApprove={false} onComplete={onComplete} onClose={() => {}} />);
+    expect(screen.queryByText(/Approved & Released/)).toBeNull();
+    expect(screen.getByText(/someone else has to approve it/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive Document' }));
+    await waitFor(() => expect(onComplete).toHaveBeenCalledWith('doc-own', 'archived', ''));
   });
 
   it('separates dedicated User Profile (Personal Info, Preferences, Settings) from Desk & Office Profile', async () => {

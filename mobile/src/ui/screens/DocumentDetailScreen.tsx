@@ -123,7 +123,7 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
   const [submittingInlineCode, setSubmittingInlineCode] = useState(false);
   const [showForwardSheet, setShowForwardSheet] = useState(false);
   const [showCompleteSheet, setShowCompleteSheet] = useState(false);
-  const [completeTarget, setCompleteTarget] = useState<'approved' | 'archived'>('approved');
+  const [chosenTarget, setCompleteTarget] = useState<'approved' | 'archived'>('approved');
   const [completeRemarks, setCompleteRemarks] = useState('');
   const [showEditSheet, setShowEditSheet] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -248,6 +248,9 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
   const canRecall = Boolean(latestTx?.canBeRecalledBy(actor.id));
   const isInMyCustody =
     doc.currentOffice.id === actor.office.id && !isPendingForMyOffice && !pendingSentByMe;
+  // The person who created a document cannot approve it.
+  const canApprove = doc.originUserId !== actor.id;
+  const completeTarget = canApprove ? chosenTarget : 'archived';
   const isFinalized =
     doc.lifecycleStatus === DocumentLifecycleStatus.APPROVED ||
     doc.lifecycleStatus === DocumentLifecycleStatus.ARCHIVED;
@@ -1182,7 +1185,7 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
               style={styles.menuRow}
             >
               <CheckCircle2 size={18} color={SDO_COLORS.emeraldText} />
-              <Text style={styles.menuText}>Approve / Archive Document</Text>
+              <Text style={styles.menuText}>{canApprove ? 'Approve / Archive Document' : 'Archive Document'}</Text>
             </Pressable>
           </>
         ) : null}
@@ -1304,19 +1307,21 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
         subtitle={`${doc.trackingCode} · ${doc.title}`}
       >
         <View style={styles.scopeSwitchRow}>
-          <Pressable
-            onPress={() => setCompleteTarget('approved')}
-            style={[styles.scopeChip, completeTarget === 'approved' && styles.scopeChipActive]}
-          >
-            <Text
-              style={[
-                styles.scopeChipText,
-                completeTarget === 'approved' && styles.scopeChipTextActive,
-              ]}
+          {canApprove ? (
+            <Pressable
+              onPress={() => setCompleteTarget('approved')}
+              style={[styles.scopeChip, completeTarget === 'approved' && styles.scopeChipActive]}
             >
-              Approved &amp; Released
-            </Text>
-          </Pressable>
+              <Text
+                style={[
+                  styles.scopeChipText,
+                  completeTarget === 'approved' && styles.scopeChipTextActive,
+                ]}
+              >
+                Approved &amp; Released
+              </Text>
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={() => setCompleteTarget('archived')}
             style={[styles.scopeChip, completeTarget === 'archived' && styles.scopeChipActive]}
@@ -1333,7 +1338,7 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
         </View>
 
         <View style={styles.finalizePresetWrap}>
-          {FINALIZE_PRESETS.map((preset) => (
+          {FINALIZE_PRESETS.filter((preset) => canApprove || !/approved|signed/i.test(preset)).map((preset) => (
             <Pressable
               key={preset}
               onPress={() => setCompleteRemarks(preset)}

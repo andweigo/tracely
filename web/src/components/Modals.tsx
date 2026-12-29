@@ -1174,16 +1174,23 @@ export const AcknowledgeModal: React.FC<{
 export const CompleteDocumentModal: React.FC<{
   open: boolean;
   document: DocumentRecord | null;
+  /** False for the person who created the document: someone else has to approve it. */
+  canApprove: boolean;
   isBusy?: boolean;
   onComplete: (documentId: string, status: 'approved' | 'archived', remarks: string) => Promise<void>;
   onClose: () => void;
-}> = ({ open, document, isBusy = false, onComplete, onClose }) => {
-  const [targetStatus, setTargetStatus] = useState<'approved' | 'archived'>('approved');
+}> = ({ open, document, canApprove, isBusy = false, onComplete, onClose }) => {
+  const [chosenStatus, setTargetStatus] = useState<'approved' | 'archived'>('approved');
+  const targetStatus = canApprove ? chosenStatus : 'archived';
   const [remarks, setRemarks] = useState('');
 
   if (!document) return null;
 
-  const presets = ['Approved & Released', 'Signed by SDS', 'Filed for Reference', 'Archived / Completed'];
+  const presets = [
+    ...(canApprove ? ['Approved & Released', 'Signed by SDS'] : []),
+    'Filed for Reference',
+    'Archived / Completed',
+  ];
 
   return (
     <ModalDialog
@@ -1193,15 +1200,17 @@ export const CompleteDocumentModal: React.FC<{
       subtitle={`${document.trackingCode} · ${document.title}`}
     >
       <div className="segmented-control" role="tablist" aria-label="Final disposition status">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={targetStatus === 'approved'}
-          className={`segment-btn ${targetStatus === 'approved' ? 'segment-btn-active' : ''}`}
-          onClick={() => setTargetStatus('approved')}
-        >
-          <CheckCircle2 size={14} /> Approved &amp; Released
-        </button>
+        {canApprove ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={targetStatus === 'approved'}
+            className={`segment-btn ${targetStatus === 'approved' ? 'segment-btn-active' : ''}`}
+            onClick={() => setTargetStatus('approved')}
+          >
+            <CheckCircle2 size={14} /> Approved &amp; Released
+          </button>
+        ) : null}
         <button
           type="button"
           role="tab"
@@ -1224,6 +1233,7 @@ export const CompleteDocumentModal: React.FC<{
           <>
             <strong>Archive / Close:</strong> Permanently ends routing at this office and moves the
             document to <strong>Completed</strong>. Archived documents cannot be forwarded further.
+            {canApprove ? null : ' You created this document, so someone else has to approve it.'}
           </>
         )}
       </div>
@@ -1253,7 +1263,7 @@ export const CompleteDocumentModal: React.FC<{
           className="textarea"
           value={remarks}
           onChange={(e) => setRemarks(e.target.value)}
-          placeholder="e.g. Approved & released to requesting school head..."
+          placeholder={canApprove ? 'e.g. Approved & released to requesting school head...' : 'e.g. Filed for reference...'}
         />
       </div>
 

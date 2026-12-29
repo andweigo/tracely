@@ -13,6 +13,7 @@ use App\Models\RoutingTransaction;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserNotification;
+use App\Support\WorkingTime;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -1155,6 +1156,10 @@ class DocumentWorkflowService
             throw new ApiDomainException('INVALID_COMPLETION_STATUS', 'Status must be approved or archived.');
         }
 
+        if ($targetStatus === 'approved' && $doc->origin_user_id === $actor->id) {
+            throw new ApiDomainException('SELF_APPROVAL_NOT_ALLOWED', Document::SELF_APPROVAL_MESSAGE, 403);
+        }
+
         if ($doc->lifecycle_status === 'archived') {
             throw new ApiDomainException('DOCUMENT_CLOSED', 'This document is already archived and closed.');
         }
@@ -1585,7 +1590,7 @@ class DocumentWorkflowService
         if ($category) {
             $category->loadMissing('slaPolicy');
             if ($category->slaPolicy && $category->slaPolicy->active && $category->slaPolicy->target_hours > 0) {
-                return now()->addHours($category->slaPolicy->target_hours);
+                return WorkingTime::addHours(now(), $category->slaPolicy->target_hours);
             }
         }
 
@@ -1595,6 +1600,6 @@ class DocumentWorkflowService
             default => max(1, (int) SystemSetting::getValue('default_sla_hours', '48')),
         };
 
-        return now()->addHours($hours);
+        return WorkingTime::addHours(now(), $hours);
     }
 }

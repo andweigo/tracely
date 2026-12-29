@@ -2446,7 +2446,7 @@
 
             <div class="field-grid-2">
               <div class="field-group">
-                <label class="field-label" for="sys-default-sla">Default SLA Target (Hours)</label>
+                <label class="field-label" for="sys-default-sla">Default SLA Target (Hours, weekdays only)</label>
                 <input
                   id="sys-default-sla"
                   name="default_sla_hours"
@@ -2459,7 +2459,7 @@
                 />
               </div>
               <div class="field-group">
-                <label class="field-label" for="sys-stalled-hours">Stalled Alert Threshold (Hours)</label>
+                <label class="field-label" for="sys-stalled-hours">Stalled Alert Threshold (Hours, weekdays only)</label>
                 <input
                   id="sys-stalled-hours"
                   name="stalled_threshold_hours"
@@ -3344,18 +3344,18 @@
       <div class="modal-body">
         <div class="field-grid-2">
           <div class="field-group">
-            <label class="field-label" for="sla-target-hours">Target SLA Deadline (Hours)</label>
+            <label class="field-label" for="sla-target-hours">Target SLA Deadline (Hours, weekdays only)</label>
             <input id="sla-target-hours" name="target_hours" type="number" min="1" max="720" class="input mono" value="48" required />
           </div>
           <div class="field-group">
-            <label class="field-label" for="sla-stalled-hours">Stalled Alert Threshold (Hours)</label>
+            <label class="field-label" for="sla-stalled-hours">Stalled Alert Threshold (Hours, weekdays only)</label>
             <input id="sla-stalled-hours" name="stalled_alert_hours" type="number" min="1" max="720" class="input mono" value="24" required />
           </div>
         </div>
 
         <div class="field-grid-2">
           <div class="field-group">
-            <label class="field-label" for="sla-escalation-hours">Auto-Escalate After (Hours)</label>
+            <label class="field-label" for="sla-escalation-hours">Auto-Escalate After (Hours, weekdays only)</label>
             <input id="sla-escalation-hours" name="escalation_hours" type="number" min="1" max="720" class="input mono" value="48" required />
           </div>
           <div class="field-group">

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Support\WorkingTime;
 use App\Mail\OtpMail;
 use App\Models\AdminActionHistory;
 use App\Models\AuditLog;
@@ -515,6 +516,7 @@ class ProductionReadyTest extends TestCase
     {
         Document::query()->delete();
         $doc = $this->folder(['confidentiality_tier' => 'standard_internal']);
+        Document::whereKey($doc['id'])->update(['origin_user_id' => 'usr-sgod-1']);
         $this->postJson("/api/v1/documents/{$doc['id']}/complete", ['status' => 'approved'])->assertOk();
         $this->travel(40)->days();
         $this->as('budget@tracely.app')->postJson("/api/v1/documents/{$doc['id']}/complete", ['status' => 'archived'])->assertOk();
@@ -582,5 +584,45 @@ class ProductionReadyTest extends TestCase
         $this->postJson("/api/v1/documents/{$doc['id']}/return", ['remarks' => 'Fix page 2'])->assertOk();
         $by = Office::find(User::find('usr-sgod-1')->office_id)->code;
         $this->portal()->get("/admin?section=tracking&doc={$doc['id']}")->assertSee("Returned for Revision by {$by}", false);
+    }
+
+    public function test_nobody_approves_a_document_they_created(): void
+    {
+        $doc = $this->folder(['confidentiality_tier' => 'standard_internal']);
+        $complete = "/api/v1/documents/{$doc['id']}/complete";
+        $this->postJson($complete, ['status' => 'approved'])->assertForbidden()->assertJsonPath('code', 'SELF_APPROVAL_NOT_ALLOWED');
+
+        Document::whereKey($doc['id'])->update(['origin_user_id' => 'usr-ict-1']);
+        $this->portal()->post("/admin/documents/{$doc['id']}/complete", ['status' => 'approved']);
+        $this->assertSame('registered', Document::find($doc['id'])->lifecycle_status);
+
+        $this->as('budget@tracely.app')->postJson($complete, ['status' => 'approved'])->assertOk();
+
+        $own = $this->folder(['confidentiality_tier' => 'standard_internal']);
+        $this->postJson("/api/v1/documents/{$own['id']}/complete", ['status' => 'archived'])->assertOk();
+    }
+
+    public function test_weekends_do_not_count_toward_deadlines_or_idle_time(): void
+    {
+        $add = fn (string $from, int $h): string => WorkingTime::addHours(Carbon::parse($from), $h)->format('D H:i');
+        $this->assertSame('Tue 10:30', $add('2026-12-25 10:30', 48)); // Friday
+        $this->assertSame('Wed 00:00', $add('2026-12-26 15:00', 48)); // Saturday
+        $this->assertSame('Fri 09:00', $add('2026-12-23 09:00', 48)); // Wednesday
+        $this->assertSame('Mon 09:00', $add('2026-12-21 09:00', 120)); // a full working week
+        $idle = fn (string $a, string $b): int => WorkingTime::hoursBetween(Carbon::parse($a), Carbon::parse($b));
+        $this->assertSame(14, $idle('2026-12-25 10:00', '2026-12-27 20:00'));
+        $this->assertSame(22, $idle('2026-12-25 10:00', '2026-12-28 08:00'));
+        $this->assertSame(240, $idle('2026-12-16 09:00', '2026-12-30 09:00'));
+        $this->assertSame(0, $idle('2026-12-26 09:00', '2026-12-27 09:00'));
+
+        $this->travelTo('2026-12-25 16:00:00');
+        Document::query()->delete();
+        $doc = $this->folder(['confidentiality_tier' => 'confidential']);
+        $doc = Document::find($doc['id']);
+        $this->travelTo('2026-12-28 08:00:00');
+        $this->assertNotSame('overdue', $doc->slaState());
+        $this->travelTo($doc->sla_due_at->copy()->addMinute());
+        $this->assertTrue($doc->sla_due_at->isWeekday());
+        $this->assertSame('overdue', $doc->slaState());
     }
 }

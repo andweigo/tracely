@@ -2334,6 +2334,9 @@ class AdminPortalController extends Controller
         if (! $doc) {
             return $this->backToSection('custody', null, 'Document was not found.');
         }
+        if ($validated['status'] === 'approved' && $doc->origin_user_id === $admin->id) {
+            return $this->backToSection('custody', null, Document::SELF_APPROVAL_MESSAGE);
+        }
         if ($doc->latestTransaction()?->receipt_status === 'pending') {
             return $this->backToSection('custody', null, 'This document is still on its way. Recall it first, or wait until it is received.');
         }

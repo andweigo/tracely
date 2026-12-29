@@ -201,6 +201,7 @@ export const DocumentDetailPage: React.FC = () => {
     (latestTx.fromUserId
       ? latestTx.fromUserId === actor?.id
       : latestTx.fromOffice.id === actor?.office.id);
+  const canApprove = doc.originUserId !== actor?.id;
   const hasDigitalFiles = doc.versions.length > 0;
   const isFinalized = doc.lifecycleStatus === 'approved' || doc.lifecycleStatus === 'archived';
   const sortedVersions = [...doc.versions].sort((a, b) => b.versionNumber - a.versionNumber);
@@ -585,7 +586,7 @@ export const DocumentDetailPage: React.FC = () => {
                     disabled={isBusy}
                     onClick={() => setShowCompleteModal(true)}
                   >
-                    <CheckCircle2 size={15} /> Approve / Archive
+                    <CheckCircle2 size={15} /> {canApprove ? 'Approve / Archive' : 'Archive'}
                   </button>
                   <button
                     type="button"
@@ -1210,6 +1211,7 @@ export const DocumentDetailPage: React.FC = () => {
       <CompleteDocumentModal
         open={showCompleteModal}
         document={doc}
+        canApprove={canApprove}
         isBusy={isBusy}
         onComplete={async (docId, status, remarks) => {
           await completeDocument(docId, status, remarks);

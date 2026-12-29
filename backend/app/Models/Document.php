@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\WorkingTime;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Document extends Model
 {
+    public const SELF_APPROVAL_MESSAGE = 'You cannot approve a document you created. Send it to the person who approves it.';
+
     public $incrementing = false;
 
     protected $keyType = 'string';
@@ -195,12 +198,11 @@ class Document extends Model
             return 'on_track';
         }
 
-        $diffHours = now()->diffInSeconds($this->sla_due_at, false) / 3600;
-        if ($diffHours < 0) {
+        if ($this->sla_due_at->isPast()) {
             return 'overdue';
         }
 
-        return $diffHours <= 6 ? 'at_risk' : 'on_track';
+        return $this->sla_due_at->lessThanOrEqualTo(WorkingTime::addHours(now(), 6)) ? 'at_risk' : 'on_track';
     }
 
     public function hasDigitalFile(): bool

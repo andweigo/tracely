@@ -8,6 +8,7 @@ use App\Models\RoutingTransaction;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserNotification;
+use App\Support\WorkingTime;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -85,7 +86,7 @@ class StalledDocumentAlertService
             ?? $doc->created_at
             ?? now();
 
-        $idleHours = (int) max(0, $lastActivityAt->diffInHours(now()));
+        $idleHours = WorkingTime::hoursBetween($lastActivityAt, now());
         $slaState = $this->computeSlaState($doc);
 
         $isFinalized = in_array($doc->lifecycle_status, ['approved', 'archived'], true);

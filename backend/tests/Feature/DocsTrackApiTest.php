@@ -30,6 +30,7 @@ class DocsTrackApiTest extends TestCase
     {
         parent::setUp();
         Storage::fake('local');
+        $this->travelTo('2026-12-23 10:00:00'); // a Wednesday: weekends do not count toward deadlines
         $this->seed(DatabaseSeeder::class);
     }
 
@@ -1176,7 +1177,7 @@ class DocsTrackApiTest extends TestCase
             ->assertCreated();
         $policyDocId = (string) $createdDocResp->json('data.id');
         $policyDoc = Document::query()->findOrFail($policyDocId);
-        $hoursUntilDue = now()->diffInHours($policyDoc->sla_due_at, false);
+        $hoursUntilDue = \App\Support\WorkingTime::hoursBetween(now(), $policyDoc->sla_due_at);
         $this->assertGreaterThanOrEqual(10, $hoursUntilDue);
         $this->assertLessThanOrEqual(13, $hoursUntilDue);
 
