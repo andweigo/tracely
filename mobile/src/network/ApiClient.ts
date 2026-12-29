@@ -178,7 +178,8 @@ export class ApiClient {
         const parsed = rawText ? this.tryParseJson(rawText) : null;
 
         if (!response.ok) {
-          if (response.status === 401 && this._onUnauthorized) {
+          // Without a token this is a wrong password, not an ended session.
+          if (response.status === 401 && token && this._onUnauthorized) {
             this._onUnauthorized();
           }
           const retryAfterHeader = response.headers?.get?.('Retry-After');

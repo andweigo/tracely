@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ArrowLeft, MapPin, Search, X } from 'lucide-react-native';
 import type { DocumentTrackingSnapshot } from '../../domain/security/AccessPolicy';
-import { useAppServices } from '../../state/AppServiceContext';
+import { useAppServices, useOlderMatches } from '../../state/AppServiceContext';
 import { ModalSheet } from '../components/ModalSheet';
 import {
   TrackingGroupedList,
@@ -20,6 +20,7 @@ type TrackerScope = 'sent' | 'all_office';
 export const TrackDocumentSheet: React.FC<TrackDocumentSheetProps> = ({ open, onClose }) => {
   const { actor, trackedSnapshots, trackDocumentByCode, openDocument, isBusy } = useAppServices();
   const [searchQuery, setSearchQuery] = useState('');
+  useOlderMatches(searchQuery);
   const [scope, setScope] = useState<TrackerScope>('sent');
   const [lookupResult, setLookupResult] = useState<DocumentTrackingSnapshot | null>(null);
 

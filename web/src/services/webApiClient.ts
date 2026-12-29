@@ -19,7 +19,7 @@ import {
   DocumentVersion,
   LandingScreenPreference,
   OfficeSummary,
-  PaginatedDocumentsResult,
+  DocumentSearchResult,
   PendingApprovalStatus,
   PendingRegistrationSummary,
   Personnel,
@@ -646,6 +646,10 @@ export class LaravelSanctumGateway implements WebBackendGateway {
     });
     const bearerToken = res.bearer_token ?? res.token ?? '';
     return { bearerToken, user: mapApiPersonnel(res.user) };
+  }
+
+  public async listSignUpOffices(): Promise<ReadonlyArray<OfficeSummary>> {
+    return (await this.request<{ data: OfficeSummary[] }>('/auth/offices')).data;
   }
 
   public async requestEmailCode(email: string): Promise<{ message: string; devCode?: string }> {
@@ -1860,36 +1864,20 @@ export class LaravelSanctumGateway implements WebBackendGateway {
     };
   }
 
-  public async listDocumentsPage(params: {
-    q?: string;
-    status?: string;
-    copyFormat?: string;
-    categoryId?: string;
-    page?: number;
-    perPage?: number;
-  }): Promise<PaginatedDocumentsResult> {
-    const qs = new URLSearchParams();
-    if (params.q?.trim()) qs.set('q', params.q.trim());
-    if (params.status) qs.set('status', params.status);
-    if (params.copyFormat) qs.set('copy_format', params.copyFormat);
-    if (params.categoryId) qs.set('category_id', params.categoryId);
-    qs.set('page', String(params.page ?? 1));
-    qs.set('per_page', String(params.perPage ?? 15));
+  public async getDocument(documentId: string): Promise<DocumentRecord> {
+    const res = await this.request<{ data: ApiDocumentDto }>(`/documents/${encodeURIComponent(documentId)}`);
+    return mapApiDocument(res.data);
+  }
 
-    const res = await this.request<{
-      data: ApiDocumentDto[];
-      meta?: { current_page: number; last_page: number; per_page: number; total: number };
-    }>(`/documents?${qs.toString()}`);
-
-    const mapped = res.data.map(mapApiDocument);
+  public async searchDocuments(q: string): Promise<DocumentSearchResult> {
+    const query = `?q=${encodeURIComponent(q)}`;
+    const [documents, tracked] = await Promise.all([
+      this.request<{ data: ApiDocumentDto[] }>(`/documents${query}`),
+      this.request<{ data: ApiTrackingSnapshotDto[] }>(`/documents/tracked${query}`),
+    ]);
     return {
-      data: mapped,
-      meta: {
-        currentPage: res.meta?.current_page ?? 1,
-        lastPage: res.meta?.last_page ?? 1,
-        perPage: res.meta?.per_page ?? mapped.length,
-        total: res.meta?.total ?? mapped.length,
-      },
+      documents: documents.data.map(mapApiDocument),
+      trackedSnapshots: tracked.data.map(mapApiTrackingSnapshot),
     };
   }
 

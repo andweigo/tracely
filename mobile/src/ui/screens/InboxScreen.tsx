@@ -25,7 +25,7 @@ import {
   DocumentLifecycleStatus,
   SlaState,
 } from '../../domain/enums/DomainEnums';
-import { useAppServices } from '../../state/AppServiceContext';
+import { useAppServices, useOlderMatches } from '../../state/AppServiceContext';
 import { SlaBadge } from '../components/Badges';
 import { EmptyState } from '../components/EmptyState';
 import { MobilePrimaryHeader } from '../components/MobileTopBars';
@@ -84,6 +84,7 @@ export const InboxScreen: React.FC = () => {
   const [sortMode, setSortMode] = useState<InboxSortMode>('sla_urgent');
   const [showFilters, setShowFilters] = useState(false);
   const [query, setQuery] = useState('');
+  useOlderMatches(query);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlyArray<string>>([]);
   const [declineTarget, setDeclineTarget] = useState<Document | null>(null);

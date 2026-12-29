@@ -130,8 +130,8 @@ export interface UploadMobilePhotoPayload {
 export interface IDocumentRepository {
   listOffices(): Promise<ReadonlyArray<OfficeSummary>>;
   listPersonnel(): Promise<ReadonlyArray<Personnel>>;
-  listDocuments(): Promise<ReadonlyArray<Document>>;
-  listTrackedSummaries(): Promise<ReadonlyArray<DocumentTrackingSnapshot>>;
+  listDocuments(search?: string): Promise<ReadonlyArray<Document>>;
+  listTrackedSummaries(search?: string): Promise<ReadonlyArray<DocumentTrackingSnapshot>>;
   trackByCode(trackingCode: string): Promise<DocumentTrackingSnapshot | null>;
   getDocumentById(id: string): Promise<Document>;
   createDigitalDocument(payload: CreateDigitalDocumentPayload): Promise<Document>;

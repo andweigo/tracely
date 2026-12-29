@@ -9,7 +9,6 @@ import {
   View,
 } from 'react-native';
 import {
-  ArrowLeft,
   ArrowUpRight,
   FolderKanban,
   FolderOpen,
@@ -21,7 +20,7 @@ import {
 import { Document } from '../../domain/entities/Document';
 import { DocumentCategory } from '../../domain/entities/DocumentCategory';
 import { DocumentCopyFormat } from '../../domain/enums/DomainEnums';
-import { useAppServices } from '../../state/AppServiceContext';
+import { useAppServices, useOlderMatches } from '../../state/AppServiceContext';
 import { EmptyState } from '../components/EmptyState';
 import { MobileFolder, MobileFolderSheetItem } from '../components/MobileFolder';
 import { MobileScreenHeader } from '../components/MobileTopBars';
@@ -45,7 +44,6 @@ export const CategoriesScreen: React.FC = () => {
     folderAppearance,
     openDocument,
     openTrackForDocument,
-    goBack,
     refreshWorkspace,
     isRefreshing,
   } = useAppServices();
@@ -55,6 +53,7 @@ export const CategoriesScreen: React.FC = () => {
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<Document | null>(null);
   const [docSearch, setDocSearch] = useState('');
+  useOlderMatches(docSearch);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

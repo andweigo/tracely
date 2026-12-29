@@ -552,6 +552,21 @@ describe('Production OOP Domain & RA 10173 Security Rules', () => {
     ).rejects.toThrow('Request payload exceeds maximum allowed size');
   });
 
+  test('a wrong password does not report an ended session', async () => {
+    const onUnauthorized = jest.fn();
+    const store = new TestSecureTokenStore();
+    const client = new ApiClient({ config: new ApiConfig(), tokenStore: store, onUnauthorized });
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(
+      async () => ({ ok: false, status: 401, text: async () => '{"code":"INVALID_CREDENTIALS","message":"Wrong"}', headers: { get: () => null } }) as never,
+    );
+    await expect(client.post('/auth/login', {})).rejects.toThrow('Wrong');
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    jest.spyOn(store, 'getBearerToken').mockResolvedValue('t');
+    await expect(client.get('/documents')).rejects.toThrow('Wrong');
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    fetchSpy.mockRestore();
+  });
+
   test('tracks physical Hard Copy documents without digital files, supports slip receipt proof, and upgrades to Hybrid on scan v1', async () => {
     const { bundle, authRepo, docRepo, routingService, sanitizer } = setupServices('usr-records-1');
     const recordsOfficer = bundle.personnel.find((p) => p.id === 'usr-records-1')!;

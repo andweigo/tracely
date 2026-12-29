@@ -56,31 +56,53 @@ class AuditLogger
      */
     public function verifyChain(): array
     {
-        $rows = AuditLog::query()->whereNotNull('entry_hash')->get()->keyBy('prev_hash');
-        $total = AuditLog::query()->count();
-        $chained = AuditLog::query()->whereNotNull('entry_hash')->count();
         $brokenIds = [];
         $hash = self::GENESIS_HASH;
-        $seen = 0;
+        $chained = 0;
+        $waiting = []; // entries read before the one they follow, as two servers' clocks can differ a little
 
-        while ($row = $rows->get($hash)) {
-            $seen++;
-            if (! hash_equals(self::computeEntryHash($hash, $row->getAttributes()), (string) $row->entry_hash)) {
-                $brokenIds[] = (string) $row->id;
+        $follow = function () use (&$brokenIds, &$hash, &$waiting): void {
+            while ($row = $waiting[$hash] ?? null) {
+                unset($waiting[$hash]);
+                if (! hash_equals(self::computeEntryHash($hash, (array) $row), (string) $row->entry_hash)) {
+                    $brokenIds[] = $row->id;
+                }
+                $hash = $row->entry_hash;
             }
-            $hash = (string) $row->entry_hash;
-            $rows->forget($row->prev_hash);
+        };
+        $skipGap = function () use (&$brokenIds, &$hash, &$waiting, $follow): void {
+            $next = reset($waiting);
+            $brokenIds[] = $next->id; // the entry before this one is missing
+            $hash = $next->prev_hash;
+            $follow();
+        };
+
+        // In batches: the log grows for years, and loading it whole would crash the portal.
+        foreach (DB::table('audit_logs')->whereNotNull('entry_hash')->lazyById(2000) as $row) {
+            $chained++;
+            if (isset($waiting[$row->prev_hash])) {
+                $brokenIds[] = $row->id;
+
+                continue;
+            }
+            $waiting[$row->prev_hash] = $row;
+            $follow();
+            if (count($waiting) > 500) {
+                $skipGap();
+            }
+        }
+        while ($waiting !== []) {
+            $skipGap();
         }
 
         $head = (string) (DB::table('system_settings')->where('key', self::HEAD_KEY)->value('value') ?? self::GENESIS_HASH);
-        $brokenIds = array_values(array_unique([...$brokenIds, ...$rows->pluck('id')->all()]));
 
         return [
             'supported' => true,
-            'total_logs' => $total,
+            'total_logs' => AuditLog::query()->count(),
             'chained_logs' => $chained,
-            'valid' => $brokenIds === [] && $seen === $chained && hash_equals($head, $hash),
-            'broken_ids' => $brokenIds,
+            'valid' => $brokenIds === [] && hash_equals($head, $hash),
+            'broken_ids' => array_values(array_unique($brokenIds)),
         ];
     }
 

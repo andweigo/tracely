@@ -7,6 +7,7 @@ use App\Services\AuditLogger;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -34,8 +35,18 @@ class EnsureAdminActionPasswordConfirmed
             return redirect()->route('admin.login');
         }
 
+        $request->validate(['admin_password' => ['nullable', 'string', 'max:128'], 'return_section' => ['nullable', 'string', 'max:40']]);
+        $returnSection = trim((string) $request->input('return_section', 'overview')) ?: 'overview';
+        $triesKey = "admin-confirm:{$admin->id}";
+        if (RateLimiter::tooManyAttempts($triesKey, 5)) {
+            return redirect()
+                ->route('admin.dashboard', ['section' => $returnSection])
+                ->with('admin_error', 'Too many wrong passwords. Wait a minute, then try again.');
+        }
+
         $providedPassword = (string) $request->input('admin_password', '');
         if ($providedPassword === '' || ! Hash::check($providedPassword, (string) $admin->password)) {
+            RateLimiter::hit($triesKey, 60);
             $this->audit->record(
                 $admin,
                 'admin_action_password_failed',
@@ -44,8 +55,6 @@ class EnsureAdminActionPasswordConfirmed
                 'Admin password failsafe failed for '.$request->method().' '.$request->path(),
                 'Tracely Admin Portal',
             );
-
-            $returnSection = trim((string) $request->input('return_section', 'overview')) ?: 'overview';
 
             return redirect()
                 ->route('admin.dashboard', ['section' => $returnSection])

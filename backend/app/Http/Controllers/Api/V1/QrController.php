@@ -29,6 +29,7 @@ class QrController extends Controller
 
     public function resolveDocument(Request $request, ?string $token = null): JsonResponse
     {
+        $request->validate(['token' => ['nullable', 'string', 'max:255']]);
         $raw = (string) ($token ?? $request->input('token', ''));
         $opaqueToken = $this->stripPrefix($raw, 'TRC-QR:DOC:');
         $opaqueToken = $this->stripPrefix($opaqueToken, 'TRC-QR:VERIFY:');
@@ -133,6 +134,7 @@ class QrController extends Controller
 
     public function resolveDesktopPair(Request $request, ?string $token = null): JsonResponse
     {
+        $request->validate(['token' => ['nullable', 'string', 'max:255']]);
         $raw = (string) ($token ?? $request->input('token', ''));
         $pairToken = $this->stripPrefix($raw, 'TRC-QR:PAIR:');
         $pairToken = $this->stripPrefix($pairToken, 'SDO-QR:PAIR:');
@@ -213,6 +215,7 @@ class QrController extends Controller
 
     public function verifyTransmittal(Request $request, ?string $token = null): JsonResponse
     {
+        $request->validate(['token' => ['nullable', 'string', 'max:255']]);
         $raw = (string) ($token ?? $request->input('token', ''));
         $opaqueToken = $this->stripPrefix($raw, 'TRC-QR:VERIFY:');
         $opaqueToken = $this->stripPrefix($opaqueToken, 'SDO-QR:VERIFY:');

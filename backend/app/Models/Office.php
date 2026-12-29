@@ -15,12 +15,14 @@ class Office extends Model
         'code',
         'name',
         'is_custom',
+        'pending',
     ];
 
     protected function casts(): array
     {
         return [
             'is_custom' => 'boolean',
+            'pending' => 'boolean',
         ];
     }
 }

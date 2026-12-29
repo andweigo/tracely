@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Archive, CheckCircle2, Search } from 'lucide-react-native';
 import { DocumentLifecycleStatus } from '../../domain/enums/DomainEnums';
-import { useAppServices } from '../../state/AppServiceContext';
+import { useAppServices, useOlderMatches } from '../../state/AppServiceContext';
 import { EmptyState } from '../components/EmptyState';
 import { MobileScreenHeader } from '../components/MobileTopBars';
 import { SDO_COLORS, SDO_FONTS } from '../theme/tokens';
@@ -14,6 +14,7 @@ export const CompletedScreen: React.FC = () => {
   const { documents, openDocument } = useAppServices();
   const [filter, setFilter] = useState<CompletedFilter>('all');
   const [query, setQuery] = useState('');
+  useOlderMatches(query);
   const [page, setPage] = useState(1);
 
   const completed = useMemo(

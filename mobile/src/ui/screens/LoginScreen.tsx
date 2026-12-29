@@ -175,7 +175,7 @@ export const LoginScreen: React.FC = () => {
   const [employeeId, setEmployeeId] = useState('');
   const [email, setEmail] = useState('');
   const [position, setPosition] = useState('');
-  const [selectedOfficeKey, setSelectedOfficeKey] = useState(
+  const [pickedOfficeKey, setSelectedOfficeKey] = useState(
     officeChoices[0]?.code ?? 'RECORDS',
   );
   const [officeDropdownOpen, setOfficeDropdownOpen] = useState(false);
@@ -193,6 +193,10 @@ export const LoginScreen: React.FC = () => {
   const [resetNewPass, setResetNewPass] = useState('');
   const [resetConfirmPass, setResetConfirmPass] = useState('');
 
+  const selectedOfficeKey =
+    pickedOfficeKey === CUSTOM_OFFICE_KEY || officeChoices.some((o) => o.code === pickedOfficeKey)
+      ? pickedOfficeKey
+      : (officeChoices[0]?.code ?? 'RECORDS');
   const isCustomOffice = selectedOfficeKey === CUSTOM_OFFICE_KEY;
   const selectedPresetOffice = isCustomOffice
     ? null

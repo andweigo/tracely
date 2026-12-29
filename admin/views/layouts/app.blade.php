@@ -52,7 +52,7 @@
       --border-strong: #CBD5E1;
       --text-primary: #0F172A;
       --text-secondary: #475569;
-      --text-muted: #64748B;
+      --text-muted: #5B6A80;
 
       /* Radii & Elevation */
       --radius-sm: 8px;

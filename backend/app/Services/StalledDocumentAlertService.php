@@ -19,6 +19,17 @@ class StalledDocumentAlertService
 
     public const COOLDOWN_HOURS = 12;
 
+    /** What evaluate() reads. Load these with the documents, or it asks the database again for each one. */
+    public const NEEDS = [
+        'category.slaPolicy.escalateToOffice',
+        'currentOffice',
+        'currentHolder',
+        'transactions.toOffice',
+        'transactions.fromOffice',
+        'transactions.toUser',
+        'transactions.fromUser',
+    ];
+
     /** shortcut: the oldest 50 per sweep, the next sweep sends the rest; raise it if offices fall behind */
     private const MAX_PER_SWEEP = 50;
 
@@ -53,15 +64,7 @@ class StalledDocumentAlertService
      */
     public function evaluate(Document $doc, ?int $thresholdHours = null): array
     {
-        $doc->loadMissing([
-            'category.slaPolicy.escalateToOffice',
-            'currentOffice',
-            'currentHolder',
-            'transactions.toOffice',
-            'transactions.fromOffice',
-            'transactions.toUser',
-            'transactions.fromUser',
-        ]);
+        $doc->loadMissing(self::NEEDS);
 
         $policy = $doc->category?->slaPolicy;
         $hasActivePolicy = $policy !== null && $policy->active;
@@ -184,7 +187,7 @@ class StalledDocumentAlertService
 
         $notification = UserNotification::query()->create([
             'id' => 'notif-'.Str::uuid()->toString(),
-            'target_user_id' => $targetUser?->id ?? ($officeStaffIds[0] ?? ($actor?->id ?? 'usr-records-1')),
+            'target_user_id' => $targetUser?->id ?? $officeStaffIds[0] ?? $actor?->id ?? $this->resolveSystemAuditActor()?->id,
             'target_office_id' => $eval['targetOfficeId'],
             'document_id' => $doc->id,
             'title' => $title,
@@ -244,11 +247,13 @@ class StalledDocumentAlertService
         $primaryTarget = $escUsers->first();
         $staffIds = $escUsers->pluck('id')->all();
 
-        $shouldMask = $eval['isInTransit'] || $doc->confidentiality_tier === 'confidential';
+        // The escalation office is usually not on the document's list, so private ones stay unnamed.
+        $isPrivate = $doc->confidentiality_tier !== 'standard_internal';
+        $shouldMask = $eval['isInTransit'] || $isPrivate;
         $displayCode = $shouldMask ? $this->maskTrackingCode($doc->tracking_code) : $doc->tracking_code;
         $safeSubject = $shouldMask
-            ? ($doc->confidentiality_tier === 'confidential'
-                ? 'a confidential document'
+            ? ($isPrivate
+                ? "a {$doc->confidentiality_tier} document"
                 : 'a sealed incoming transfer')
             : "\"{$doc->title}\" ({$doc->tracking_code})";
 
@@ -258,7 +263,7 @@ class StalledDocumentAlertService
 
         $notification = UserNotification::query()->create([
             'id' => 'notif-'.Str::uuid()->toString(),
-            'target_user_id' => $primaryTarget?->id ?? ($actor?->id ?? 'usr-osds-1'),
+            'target_user_id' => $primaryTarget?->id ?? $actor?->id ?? $this->resolveSystemAuditActor()?->id,
             'target_office_id' => $escalationOffice->id,
             'document_id' => $doc->id,
             'title' => $title,
@@ -305,15 +310,7 @@ class StalledDocumentAlertService
     public function sweepAndNotify(?int $thresholdHours = null, ?User $triggeredBy = null): array
     {
         $documents = Document::query()
-            ->with([
-                'category.slaPolicy.escalateToOffice',
-                'currentOffice',
-                'currentHolder',
-                'transactions.toOffice',
-                'transactions.fromOffice',
-                'transactions.toUser',
-                'transactions.fromUser',
-            ])
+            ->with(self::NEEDS)
             ->whereNotIn('lifecycle_status', ['approved', 'archived'])
             ->oldest('updated_at')
             ->get();

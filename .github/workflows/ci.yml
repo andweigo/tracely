@@ -22,8 +22,13 @@ jobs:
           coverage: none
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
+      - name: Create the test settings and key
+        run: cp .env.example .env && php artisan key:generate
       - name: Run PHPUnit suite
         run: php artisan test
+      - name: Check PHP packages for known security holes
+        run: composer audit
+        continue-on-error: true
 
   web:
     name: Web App (TypeScript + Vitest + Build)

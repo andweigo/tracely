@@ -488,6 +488,12 @@ export const SendPage: React.FC = () => {
         });
         setIssuedDocs(createdBatch);
         setQrModalDoc(null);
+        if (createdBatch.length < pickedFiles.length) {
+          // Keep only what did not go through, so sending again does not repeat the others.
+          for (const item of pickedFiles.slice(0, createdBatch.length)) revokeSafePreviewUrl(item.previewUrl);
+          setPickedFiles(pickedFiles.slice(createdBatch.length));
+          return;
+        }
       } else {
         const created = await sendDigitalDocumentBundle({
           title: title.trim(),

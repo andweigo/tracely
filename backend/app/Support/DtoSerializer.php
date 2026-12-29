@@ -507,11 +507,18 @@ class DtoSerializer
             $isLast = $idx === ($total - 1);
             $isInternal = $tx->routing_scope === 'internal_office' || $tx->from_office_id === $tx->to_office_id;
             $toCode = $tx->toOffice?->code ?? 'HQ';
+            $fromCode = $tx->fromOffice?->code ?? 'HQ';
             $toName = $tx->toOffice?->name ?? 'Workspace Office';
 
             $events[] = [
                 'id' => "send-{$tx->id}",
-                'label' => $isInternal ? "Internal Desk · {$toCode}" : "Forwarded to {$toCode}",
+                'label' => match (true) {
+                    $tx->receipt_status === 'returned_for_revision' => "Returned for revision by {$fromCode}",
+                    $tx->receipt_status === 'declined_misrouted' => "Sent to {$toCode}, who declined it",
+                    $tx->receipt_status === 'recalled' => "Sent to {$toCode}, then recalled",
+                    $isInternal => "Internal Desk · {$toCode}",
+                    default => "Forwarded to {$toCode}",
+                },
                 'office_name' => $toName,
                 'occurred_at' => $tx->sent_at->toIso8601String(),
                 'state' => ($isLast && $tx->receipt_status === 'pending') ? 'pending' : 'completed',

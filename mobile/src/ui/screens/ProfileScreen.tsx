@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import {
-  ArrowLeft,
   BellOff,
   Building2,
   CalendarClock,
@@ -83,7 +82,6 @@ export const ProfileScreen: React.FC = () => {
     isBusy,
     pendingOfflineCount,
     setActiveTab,
-    goBack,
   } = useAppServices();
   const [showAudit, setShowAudit] = useState(false);
   const [showSessionsModal, setShowSessionsModal] = useState(false);

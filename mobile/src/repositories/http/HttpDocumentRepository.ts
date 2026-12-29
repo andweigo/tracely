@@ -29,6 +29,8 @@ import type {
   UploadRevisionPayload,
 } from '../contracts/IDocumentRepository';
 
+const searchQuery = (search: string): string => (search ? `?q=${encodeURIComponent(search)}` : '');
+
 export class HttpDocumentRepository implements IDocumentRepository {
   private readonly _api: ApiClient;
 
@@ -46,13 +48,15 @@ export class HttpDocumentRepository implements IDocumentRepository {
     return res.data.map(DocumentMapper.toPersonnel);
   }
 
-  public async listDocuments(): Promise<ReadonlyArray<Document>> {
-    const res = await this._api.get<{ data: DocumentDto[] }>('/documents');
+  public async listDocuments(search = ''): Promise<ReadonlyArray<Document>> {
+    const res = await this._api.get<{ data: DocumentDto[] }>(`/documents${searchQuery(search)}`);
     return res.data.map(DocumentMapper.toDocument);
   }
 
-  public async listTrackedSummaries(): Promise<ReadonlyArray<DocumentTrackingSnapshot>> {
-    const res = await this._api.get<{ data: DocumentTrackingSnapshotDto[] }>('/documents/tracked');
+  public async listTrackedSummaries(search = ''): Promise<ReadonlyArray<DocumentTrackingSnapshot>> {
+    const res = await this._api.get<{ data: DocumentTrackingSnapshotDto[] }>(
+      `/documents/tracked${searchQuery(search)}`,
+    );
     return res.data.map(DocumentMapper.toTrackingSnapshot);
   }
 

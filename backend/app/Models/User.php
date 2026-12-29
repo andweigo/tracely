@@ -57,6 +57,26 @@ class User extends Authenticatable
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::saved(function (User $user): void {
+            if ($user->approval_status === 'approved' && ($user->wasRecentlyCreated || $user->wasChanged(['approval_status', 'office_id']))) {
+                Office::query()->whereKey($user->office_id)->where('pending', true)->update(['pending' => false]);
+            }
+        });
+    }
+
+    /** The next free TRC number, for accounts made without an employee ID. */
+    public static function nextEmployeeId(): string
+    {
+        $number = self::query()->count() + 1001;
+        while (self::query()->where('employee_id', "TRC-{$number}")->exists()) {
+            $number++;
+        }
+
+        return "TRC-{$number}";
+    }
+
     public function office(): BelongsTo
     {
         return $this->belongsTo(Office::class, 'office_id');

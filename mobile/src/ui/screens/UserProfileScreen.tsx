@@ -9,7 +9,6 @@ import {
   View,
 } from 'react-native';
 import {
-  ArrowLeft,
   BellOff,
   Check,
   FileText,
@@ -59,7 +58,6 @@ export const UserProfileScreen: React.FC = () => {
     updateUserPreferences,
     updateSecurityPrefs,
     signOutAndWipeCache,
-    goBack,
   } = useAppServices();
 
   const [tab, setTab] = useState<UserProfileTab>('info');

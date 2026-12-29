@@ -519,7 +519,7 @@
               </button>
             </div>
 
-            <div class="table-scroll">
+            <div class="table-scroll" tabindex="0">
               <table class="data-table">
                 <thead>
                   <tr>
@@ -680,7 +680,7 @@
               </h2>
               <p class="card-subtitle">Daily outgoing dispatches across offices</p>
             </div>
-            <select id="admin-contrib-office" class="select" style="height: 34px; font-size: 13px; min-width: 190px;">
+            <select id="admin-contrib-office" aria-label="Office" class="select" style="height: 34px; font-size: 13px; min-width: 190px;">
               <option value="all">All Offices ({{ number_format($sentContributions['all']['total'] ?? 0) }})</option>
               @foreach ($offices as $off)
                 @php $offTotal = $sentContributions['by_office'][$off->id]['total'] ?? 0; @endphp
@@ -762,7 +762,7 @@
             </p>
           </div>
         @else
-          <div class="table-scroll">
+          <div class="table-scroll" tabindex="0">
             <table class="data-table">
               <thead>
                 <tr>
@@ -862,7 +862,7 @@
           </div>
         </div>
 
-        <div class="table-scroll">
+        <div class="table-scroll" tabindex="0">
           <table class="data-table">
             <thead>
               <tr>
@@ -1013,7 +1013,7 @@
               />
             </div>
 
-            <select id="personnel-office-filter" class="select" style="height: 36px; font-size: 13px; border-color: var(--border);">
+            <select id="personnel-office-filter" aria-label="Filter by office" class="select" style="height: 36px; font-size: 13px; border-color: var(--border);">
               <option value="all">All Offices</option>
               @foreach ($offices as $off)
                 <option value="{{ $off->id }}">{{ $off->code }} — {{ $off->name }}</option>
@@ -1028,7 +1028,7 @@
           </div>
         </div>
 
-        <div class="table-scroll">
+        <div class="table-scroll" tabindex="0">
           <table class="data-table">
             <thead>
               <tr>
@@ -1455,7 +1455,7 @@
           </div>
         </div>
 
-        <div class="table-scroll">
+        <div class="table-scroll" tabindex="0">
           <table class="data-table">
             <thead>
               <tr>
@@ -1601,7 +1601,7 @@
           </div>
         </div>
 
-        <div class="table-scroll">
+        <div class="table-scroll" tabindex="0">
           <table class="data-table">
             <thead>
               <tr>
@@ -1695,7 +1695,7 @@
           </div>
         </div>
 
-        <div class="table-scroll">
+        <div class="table-scroll" tabindex="0">
           <table class="data-table">
             <thead>
               <tr>
@@ -1868,7 +1868,7 @@
               <p class="empty-desc">Active web and Android sign-ins appear here.</p>
             </div>
           @else
-            <div class="table-scroll">
+            <div class="table-scroll" tabindex="0">
               <table class="data-table">
                 <thead>
                   <tr>
@@ -2017,7 +2017,7 @@
               </div>
             </div>
 
-            <div class="table-scroll">
+            <div class="table-scroll" tabindex="0">
               <table class="data-table">
                 <thead>
                   <tr>
@@ -2071,7 +2071,7 @@
                 <p class="card-subtitle">Storage usage by office</p>
               </div>
             </div>
-            <div class="table-scroll">
+            <div class="table-scroll" tabindex="0">
               <table class="data-table">
                 <thead>
                   <tr>
@@ -2171,7 +2171,7 @@
             </div>
             <form method="POST" action="{{ route('admin.diagnostics.test-push') }}" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0;">
               @csrf
-              <select name="target_user_id" class="select" style="height: 36px; font-size: 13px; min-width: 240px;" required>
+              <select name="target_user_id" class="select" style="height: 36px; font-size: 13px; min-width: 240px;" aria-label="Person to notify" required>
                 @foreach ($activeApprovedUsers as $u)
                   <option value="{{ $u->id }}">{{ $u->office?->code ?? 'HQ' }} · {{ $u->full_name }} ({{ $u->employee_id }})</option>
                 @endforeach
@@ -2213,7 +2213,7 @@
                 </p>
               </div>
             @else
-              <div class="table-scroll">
+              <div class="table-scroll" tabindex="0">
                 <table class="data-table">
                   <thead>
                     <tr>
@@ -2275,7 +2275,7 @@
                 <p class="empty-desc">Send a test ping or route a document to see delivery logs here.</p>
               </div>
             @else
-              <div class="table-scroll">
+              <div class="table-scroll" tabindex="0">
                 <table class="data-table">
                   <thead>
                     <tr>
@@ -2344,7 +2344,7 @@
             <span class="pill pill-slate">{{ $recentAdminActions->count() }} recent</span>
           </div>
 
-          <div class="table-scroll">
+          <div class="table-scroll" tabindex="0">
             <table class="data-table">
               <thead>
                 <tr>
@@ -2740,7 +2740,7 @@
           </div>
         </div>
 
-        <div class="table-scroll">
+        <div class="table-scroll" tabindex="0">
           <table class="data-table">
             <thead>
               <tr>

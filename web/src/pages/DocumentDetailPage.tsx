@@ -71,6 +71,7 @@ export const DocumentDetailPage: React.FC = () => {
   const {
     actor,
     documents,
+    loadDocument,
     categories,
     selectedDocumentId,
     personnelDirectory,
@@ -115,10 +116,17 @@ export const DocumentDetailPage: React.FC = () => {
   const [commentsPage, setCommentsPage] = useState(1);
   const [versionsPage, setVersionsPage] = useState(1);
 
+  // Never fall back to another document: people act on what this page shows.
   const doc = useMemo(
-    () => documents.find((d) => d.id === selectedDocumentId) ?? documents[0] ?? null,
+    () => documents.find((d) => d.id === selectedDocumentId) ?? null,
     [documents, selectedDocumentId],
   );
+  const [missingId, setMissingId] = useState<string | null>(null);
+  const wanted = doc ? null : selectedDocumentId;
+  useEffect(() => {
+    if (!wanted || !actor?.id) return;
+    loadDocument(wanted).catch(() => setMissingId(wanted));
+  }, [wanted, actor?.id, loadDocument]);
 
   const activeDocId = doc?.id ?? null;
   const activeActorId = actor?.id ?? null;
@@ -156,10 +164,15 @@ export const DocumentDetailPage: React.FC = () => {
         <div className="empty-icon-wrap">
           <FileText size={22} />
         </div>
-        <h4 className="empty-title">No Document Selected</h4>
+        <h4 className="empty-title">
+          {!wanted ? 'No Document Selected' : missingId === wanted ? 'You can’t open this document' : 'Opening document…'}
+        </h4>
         <p className="empty-desc">
-          Select a document from the Inbox, check Track Documents, or dispatch a Soft Copy / Hard
-          Copy record first.
+          {!wanted
+            ? 'Select a document from the Inbox, check Track Documents, or dispatch a Soft Copy / Hard Copy record first.'
+            : missingId === wanted
+              ? 'The link may be wrong, or your office no longer has access to it.'
+              : 'One moment.'}
         </p>
         <div style={{ display: 'flex', gap: 10 }}>
           <button type="button" className="btn btn-amber" onClick={() => navigate('send')}>
@@ -198,15 +211,20 @@ export const DocumentDetailPage: React.FC = () => {
 
   const handleDownloadVersion = async (versionNumber: number) => {
     const grant = await issuePresignedView(doc.id, versionNumber);
-    const cleanName = formatDisplayFileName(grant.version.fileName);
+    // Browsers ignore "download" on a link to another address, so fetch the file first.
+    const response = await fetch(grant.url);
+    if (!response.ok) {
+      notify('error', 'The file could not be downloaded. Try again.');
+      return;
+    }
+    const url = URL.createObjectURL(await response.blob());
     const anchor = document.createElement('a');
-    anchor.href = grant.url;
-    anchor.download = cleanName;
-    anchor.rel = 'noopener noreferrer';
-    anchor.target = '_blank';
+    anchor.href = url;
+    anchor.download = formatDisplayFileName(grant.version.fileName);
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
 
   if (pendingAtMyOffice) {
@@ -251,7 +269,7 @@ export const DocumentDetailPage: React.FC = () => {
 
             <h3 style={{ margin: 0, fontSize: 19, fontWeight: 800, color: 'var(--text-primary)' }}>
               {doc.copyFormat === 'digital'
-                ? 'Unlock with QR Code, Code, or Password'
+                ? 'Unlock with your phone'
                 : 'Receive Physical Hard Copy'}
             </h3>
 
@@ -266,7 +284,7 @@ export const DocumentDetailPage: React.FC = () => {
                 : 'Hard-copy transfer'}
               .{' '}
               {doc.copyFormat === 'digital'
-                ? 'Click the QR to scan with Tracely Mobile or enter the active 5-minute unlock code directly on Web.'
+                ? 'Click the QR, then scan it with Tracely Mobile, or type its 6-character code on your phone.'
                 : 'Scan the printed routing slip with Tracely Mobile, or enter its Receive Code on desktop.'}
             </p>
 
@@ -280,14 +298,16 @@ export const DocumentDetailPage: React.FC = () => {
                 <QrCode size={15} />{' '}
                 {doc.copyFormat === 'digital' ? 'Show Unlock QR' : 'Receive Hard Copy'}
               </button>
-              <button
-                type="button"
-                className="btn btn-outline"
-                disabled={isBusy}
-                onClick={() => setShowManualUnlockModal(true)}
-              >
-                <Keyboard size={15} /> Enter Code Manually
-              </button>
+              {doc.copyFormat !== 'digital' ? (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  disabled={isBusy}
+                  onClick={() => setShowManualUnlockModal(true)}
+                >
+                  <Keyboard size={15} /> Enter Code Manually
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="sealed-qr-decline-link"
@@ -377,14 +397,16 @@ export const DocumentDetailPage: React.FC = () => {
           </button>
           {inMyCustody && !isFinalized ? (
             <>
-              <button
-                type="button"
-                className="btn btn-outline"
-                disabled={isBusy}
-                onClick={() => setShowEditModal(true)}
-              >
-                <Pencil size={15} /> Edit Details
-              </button>
+              {doc.originOffice.id === actor?.office.id ? (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  disabled={isBusy}
+                  onClick={() => setShowEditModal(true)}
+                >
+                  <Pencil size={15} /> Edit Details
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-outline"

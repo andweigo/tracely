@@ -353,7 +353,7 @@
               type="text"
               class="input"
               value="{{ old('identifier') }}"
-              placeholder="ict@tracely.app or TRC-0801"
+              placeholder="Work email or employee ID"
               autocomplete="username"
               required
               autofocus

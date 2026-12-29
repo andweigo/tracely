@@ -25,6 +25,15 @@ export interface ParsedWebHash {
   readonly verifyToken: string | null;
 }
 
+/** A cut-off or mistyped link must not crash the page. */
+function safeDecode(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 export function parseWebHash(rawHash: string): ParsedWebHash {
   const cleaned = rawHash.replace(/^#\/?/, '').trim();
   if (!cleaned) {
@@ -34,7 +43,7 @@ export function parseWebHash(rawHash: string): ParsedWebHash {
   if (firstSegment === 'document' && secondSegment) {
     return {
       route: 'document',
-      documentId: decodeURIComponent(secondSegment),
+      documentId: safeDecode(secondSegment),
       verifyToken: null,
     };
   }
@@ -42,7 +51,7 @@ export function parseWebHash(rawHash: string): ParsedWebHash {
     return {
       route: 'verify',
       documentId: null,
-      verifyToken: secondSegment ? decodeURIComponent(secondSegment) : null,
+      verifyToken: secondSegment ? safeDecode(secondSegment) : null,
     };
   }
   if (VALID_ROUTES.has(firstSegment as WebRoute)) {

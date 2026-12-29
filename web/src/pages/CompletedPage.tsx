@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Archive, CheckCircle2, Search } from 'lucide-react';
 import { DocumentRecord } from '../domain/types';
-import { useWebApp } from '../state/WebAppContext';
+import { useOlderMatches, useWebApp } from '../state/WebAppContext';
 import { TierBadge } from '../components/Badges';
 import { paginateList, PaginationBar } from '../components/PaginationBar';
 import { formatClockTime, formatCompactDate } from '../utils/formatters';
@@ -17,6 +17,7 @@ export const CompletedPage: React.FC = () => {
   const { documents, openDocument } = useWebApp();
   const [filter, setFilter] = useState<CompletedFilter>('all');
   const [query, setQuery] = useState('');
+  useOlderMatches(query);
   const [page, setPage] = useState(1);
 
   const completed = useMemo(() => documents.filter(isCompletedDocument), [documents]);

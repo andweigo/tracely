@@ -431,14 +431,9 @@ export interface SentContributionReport {
   readonly office: SentContributionSeries;
 }
 
-export interface PaginatedDocumentsResult {
-  readonly data: ReadonlyArray<DocumentRecord>;
-  readonly meta: {
-    readonly currentPage: number;
-    readonly lastPage: number;
-    readonly perPage: number;
-    readonly total: number;
-  };
+export interface DocumentSearchResult {
+  readonly documents: ReadonlyArray<DocumentRecord>;
+  readonly trackedSnapshots: ReadonlyArray<DocumentTrackingSnapshot>;
 }
 
 export interface DesktopPairStatus {

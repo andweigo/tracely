@@ -18,6 +18,7 @@ use App\Models\SlaPolicy;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserNotification;
+use App\Services\AccessPolicyService;
 use App\Services\AdminActionRecallService;
 use App\Services\AuditLogger;
 use App\Services\RealtimeEventHub;
@@ -57,6 +58,7 @@ class AdminPortalController extends Controller
         private readonly StorageIntegrityService $integrity,
         private readonly SentContributionService $contributions,
         private readonly AdminActionRecallService $recallService,
+        private readonly AccessPolicyService $policy,
     ) {}
 
     public function showLogin(Request $request): View|RedirectResponse
@@ -214,7 +216,7 @@ class AdminPortalController extends Controller
         // Automatically sweep stalled ("tengga") documents on throttled interval (10m lock, 12h per-doc cooldown)
         $autoSweepSummary = $this->stalledAlerts->runThrottledAutoSweep($admin);
 
-        $activeSection = (string) $request->query('section', 'overview');
+        $activeSection = $request->query('section', 'overview');
         $validSections = [
             'overview',
             'approvals',
@@ -235,7 +237,7 @@ class AdminPortalController extends Controller
             $activeSection = 'overview';
         }
 
-        $selectedDocId = (string) $request->query('doc', '');
+        $selectedDocId = is_string($request->query('doc')) ? $request->query('doc') : '';
 
         $offices = Office::query()->orderBy('code')->get();
         $allUsers = User::query()->with(['office', 'delegate'])->orderBy('full_name')->get();
@@ -269,10 +271,12 @@ class AdminPortalController extends Controller
                 'transactions.fromUser',
                 'transactions.toUser',
                 'versions',
+                'participants',
             ])
             ->openFirst()
             ->limit(self::DOCUMENT_LIMIT)
             ->get();
+        $this->hidePrivateDetails($admin, $documents);
 
         $categories = DocumentCategory::query()
             ->with(['slaPolicy.escalateToOffice'])
@@ -287,6 +291,7 @@ class AdminPortalController extends Controller
             ->map->count();
 
         $recentAlertsByDoc = UserNotification::query()
+            ->whereIn('document_id', $documents->pluck('id'))
             ->where(function ($q): void {
                 $q->where('title', 'like', 'Auto Stalled Document Alert%')
                     ->orWhere('title', 'like', 'Admin Follow-Up Alert%')
@@ -301,6 +306,7 @@ class AdminPortalController extends Controller
             ->orderByDesc('occurred_at')
             ->limit(400)
             ->get();
+        $this->hidePrivateLogs($admin, $auditLogs);
 
         $stalledThresholdHours = max(
             1,
@@ -378,6 +384,7 @@ class AdminPortalController extends Controller
 
         // 2. Active Sanctum Device Sessions (Web + Mobile Tokens)
         $activeSessions = PersonalAccessToken::query()
+            ->where('expires_at', '>', now())
             ->orderByDesc('last_used_at')
             ->orderByDesc('created_at')
             ->get()
@@ -409,6 +416,12 @@ class AdminPortalController extends Controller
         $integrityAudit = Cache::get(StorageIntegrityService::CACHE_KEY);
         if (! is_array($integrityAudit)) {
             $integrityAudit = $this->integrity->runAudit(null, false, 50); // newest files only; the Verify button checks all
+        }
+        if ($admin->role !== 'ict_admin') {
+            foreach ($integrityAudit['artifacts'] as &$artifact) {
+                $artifact['file_name'] = ($artifact['private'] ?? true) ? 'Private file' : $artifact['file_name'];
+            }
+            unset($artifact);
         }
 
         // 5. Real-Time Delivery & Push Diagnostics
@@ -550,8 +563,9 @@ class AdminPortalController extends Controller
 
         /** @var User|null $target */
         $target = User::query()->with('office')->find($id);
-        if (! $target) {
-            return $this->backToSection('approvals', null, 'Pending account was not found.');
+        // Approvers decide on new sign-ups only. Closing or reopening an account is up to a System Admin.
+        if (! $target || $target->approval_status !== 'pending') {
+            return $this->backToSection('approvals', null, 'That account is not waiting for approval.');
         }
 
         $beforeAttrs = [
@@ -658,8 +672,9 @@ class AdminPortalController extends Controller
 
         /** @var User|null $target */
         $target = User::query()->with('office')->find($id);
-        if (! $target) {
-            return $this->backToSection('approvals', null, 'Pending account was not found.');
+        // Approvers decide on new sign-ups only. Closing or reopening an account is up to a System Admin.
+        if (! $target || $target->approval_status !== 'pending') {
+            return $this->backToSection('approvals', null, 'That account is not waiting for approval.');
         }
 
         if ($target->id === $admin->id) {
@@ -726,7 +741,7 @@ class AdminPortalController extends Controller
         $rawEmpId = trim((string) ($validated['employee_id'] ?? ''));
         $employeeId = $rawEmpId !== ''
             ? strtoupper($rawEmpId)
-            : 'TRC-'.str_pad((string) (User::query()->count() + 1001), 4, '0', STR_PAD_LEFT);
+            : User::nextEmployeeId();
         $email = strtolower(trim($validated['email']));
 
         if (User::query()->whereRaw('UPPER(employee_id) = ?', [$employeeId])->exists()) {
@@ -919,6 +934,9 @@ class AdminPortalController extends Controller
         if (! $target) {
             return $this->backToSection($fallbackSection, null, 'Account was not found.');
         }
+        if ($target->id === $admin->id && $validated['role'] !== 'ict_admin') {
+            return $this->backToSection($fallbackSection, null, 'You cannot remove your own System Admin role. Ask another System Admin.');
+        }
 
         $office = $this->resolveOrCreateAssignedOffice(
             $admin,
@@ -1081,9 +1099,9 @@ class AdminPortalController extends Controller
             return $this->backToSection($destSection, null, 'You cannot deactivate your own active admin account.');
         }
 
-        $beforeActive = (bool) $target->active;
+        $before = $target->only(['active', 'approval_status']);
         $nextActive = ! $target->active;
-        $target->update(['active' => $nextActive]);
+        $target->update(['active' => $nextActive] + ($nextActive ? ['approval_status' => 'approved'] : []));
         if (! $nextActive) {
             $target->tokens()->delete();
         }
@@ -1103,7 +1121,7 @@ class AdminPortalController extends Controller
             $admin,
             'user.toggle_active',
             ($nextActive ? 'Reactivated ' : 'Deactivated ').$target->full_name,
-            ['user_id' => $target->id, 'attributes' => ['active' => $beforeActive]],
+            ['user_id' => $target->id, 'attributes' => $before],
             ['active' => $nextActive],
             true,
             'user',
@@ -2076,7 +2094,7 @@ class AdminPortalController extends Controller
         $periodLabel = 'Cumulative Division Record (All Time)';
 
         if ($monthParam !== 'all' && preg_match('/^\d{4}-\d{2}$/', $monthParam)) {
-            $periodStart = Carbon::createFromFormat('Y-m', $monthParam)->startOfMonth();
+            $periodStart = Carbon::createFromFormat('!Y-m', $monthParam)->startOfMonth();
             $periodEnd = $periodStart->copy()->endOfMonth();
             $periodLabel = $periodStart->format('F Y');
         } else {
@@ -2095,46 +2113,40 @@ class AdminPortalController extends Controller
         }
 
         $docQuery = Document::query()
-            ->with([
-                'category.slaPolicy.escalateToOffice',
-                'originOffice',
-                'currentOffice',
-                'currentHolder',
-                'transactions.fromOffice',
-                'transactions.toOffice',
-            ])
-            ->orderByDesc('created_at');
+            ->with([...StalledDocumentAlertService::NEEDS, 'originOffice', 'participants'])
+            ->orderByDesc('created_at')
+            ->orderBy('id');
 
         if ($periodStart && $periodEnd) {
             $docQuery->whereBetween('created_at', [$periodStart, $periodEnd]);
         }
 
-        $documents = $docQuery->get();
         $offices = Office::query()->orderBy('code')->get();
         $categories = DocumentCategory::query()->with(['slaPolicy.escalateToOffice'])->orderBy('name')->get();
 
-        $totalDocs = $documents->count();
         $finalizedDocs = 0;
         $onTimeDocs = 0;
         $stalledDocs = 0;
         $overdueDocs = 0;
         $totalDwellHours = 0;
 
-        $enrichedDocs = $documents->map(function (Document $doc) use (
+        $enrichedDocs = $docQuery->lazy(500)->map(function (Document $doc) use (
+            $admin,
             &$finalizedDocs,
             &$onTimeDocs,
             &$stalledDocs,
             &$overdueDocs,
             &$totalDwellHours,
         ): array {
+            $this->hidePrivateDetails($admin, [$doc]);
             $eval = $this->stalledAlerts->evaluate($doc, null);
             $isFinalized = in_array($doc->lifecycle_status, ['approved', 'archived'], true);
             $isOnTime = $isFinalized
-                ? ($doc->sla_due_at ? $doc->updated_at->lessThanOrEqualTo($doc->sla_due_at) : true)
+                ? ($doc->sla_due_at ? $doc->finished_at->lessThanOrEqualTo($doc->sla_due_at) : true)
                 : ($eval['slaState'] !== 'overdue' && ! $eval['isStalled']);
 
-            $turnaroundHours = $isFinalized && $doc->created_at && $doc->updated_at
-                ? (int) max(0, $doc->created_at->diffInHours($doc->updated_at))
+            $turnaroundHours = $isFinalized && $doc->created_at
+                ? (int) max(0, $doc->created_at->diffInHours($doc->finished_at))
                 : $eval['idleHours'];
 
             $totalDwellHours += $turnaroundHours;
@@ -2152,6 +2164,10 @@ class AdminPortalController extends Controller
                 $overdueDocs++;
             }
 
+            if ($isFinalized) {
+                $doc->setRelations([]); // only open documents are listed by name; the rest would fill the memory
+            }
+
             return [
                 'model' => $doc,
                 'eval' => $eval,
@@ -2159,7 +2175,8 @@ class AdminPortalController extends Controller
                 'isOnTime' => $isOnTime,
                 'dwellHours' => $turnaroundHours,
             ];
-        });
+        })->collect();
+        $totalDocs = $enrichedDocs->count();
 
         $onTimeRate = $totalDocs > 0 ? round(($onTimeDocs / $totalDocs) * 100, 1) : 100.0;
         $avgDwellHours = $totalDocs > 0 ? round($totalDwellHours / $totalDocs, 1) : 0.0;
@@ -2375,13 +2392,14 @@ class AdminPortalController extends Controller
         }
 
         $documents = Document::query()
-            ->with(['category', 'originOffice', 'currentOffice', 'currentHolder', 'transactions'])
+            ->with([...StalledDocumentAlertService::NEEDS, 'originOffice', 'participants'])
             ->orderByDesc('updated_at')
-            ->get();
+            ->orderBy('id')
+            ->lazy(500);
 
         $filename = 'tracely-admin-custody-'.now()->format('Y-m-d').'.csv';
 
-        return response()->streamDownload(function () use ($documents): void {
+        return response()->streamDownload(function () use ($admin, $documents): void {
             $out = fopen('php://output', 'w');
             if (! $out) {
                 return;
@@ -2403,6 +2421,7 @@ class AdminPortalController extends Controller
             ]);
 
             foreach ($documents as $doc) {
+                $this->hidePrivateDetails($admin, [$doc]);
                 $eval = $this->stalledAlerts->evaluate($doc);
                 $this->csvRow($out, [
                     $doc->tracking_code,
@@ -2434,6 +2453,7 @@ class AdminPortalController extends Controller
         }
 
         $logs = AuditLog::query()->orderByDesc('occurred_at')->limit(1000)->get();
+        $this->hidePrivateLogs($admin, $logs);
         $filename = 'tracely-admin-audit-'.now()->format('Y-m-d').'.csv';
 
         return response()->streamDownload(function () use ($logs): void {
@@ -2466,6 +2486,36 @@ class AdminPortalController extends Controller
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
+    }
+
+    /** Approvers who are not System Admins see where a private document is, not what it is about. */
+    private function hidePrivateDetails(User $admin, iterable $documents): void
+    {
+        foreach ($documents as $doc) {
+            if ($this->isPrivateFrom($admin, $doc)) {
+                $doc->title = ucfirst($doc->confidentiality_tier).' document';
+                $doc->transactions->each(fn (RoutingTransaction $tx) => $tx->remarks = 'Hidden');
+            }
+        }
+    }
+
+    private function hidePrivateLogs(User $admin, Collection $logs): void
+    {
+        $private = Document::query()
+            ->with(['participants', 'transactions'])
+            ->whereIn('id', $logs->pluck('document_id')->filter()->unique())
+            ->where('confidentiality_tier', '!=', 'standard_internal')
+            ->get()
+            ->filter(fn (Document $doc): bool => $this->isPrivateFrom($admin, $doc))
+            ->keyBy('id');
+        $logs->whereIn('document_id', $private->keys())->each(fn (AuditLog $log) => $log->summary = 'Details hidden: private document.');
+    }
+
+    private function isPrivateFrom(User $admin, Document $doc): bool
+    {
+        return $admin->role !== 'ict_admin'
+            && $doc->confidentiality_tier !== 'standard_internal'
+            && ! $this->policy->authorizeFullCustody($admin, $doc)['allowed'];
     }
 
     /** @param resource $out */
@@ -2582,7 +2632,7 @@ class AdminPortalController extends Controller
             if ($tx->receipt_status === 'acknowledged') {
                 $recvAt = $tx->acknowledged_at ?? $sentAt;
                 $nextTx = $sortedTx->get($idx + 1);
-                $endAt = $nextTx?->sent_at ?? (in_array($doc->lifecycle_status, ['approved', 'archived'], true) ? $doc->updated_at : now());
+                $endAt = $nextTx?->sent_at ?? ($doc->finished_at ?? now());
                 $dwellHours = (int) max(0, $recvAt->diffInHours($endAt ?? now()));
 
                 $events[] = [
@@ -2642,10 +2692,10 @@ class AdminPortalController extends Controller
             } elseif ($tx->receipt_status === 'returned_for_revision') {
                 $retAt = $tx->acknowledged_at ?? $sentAt;
                 $events[] = [
-                    'label' => "Returned for Revision by {$toCode}",
-                    'officeCode' => $toCode,
-                    'officeName' => $toName,
-                    'actorName' => (string) ($tx->acknowledged_by_name ?: ($toActorName !== '' ? $toActorName : 'Reviewing Desk')),
+                    'label' => "Returned for Revision by {$fromCode}",
+                    'officeCode' => $fromCode,
+                    'officeName' => (string) ($tx->fromOffice?->name ?? 'Reviewing Office'),
+                    'actorName' => $fromActorName,
                     'remarks' => (string) ($tx->remarks ?: 'Revision requested'),
                     'occurredAt' => $retAt->toIso8601String(),
                     'dateLabel' => $retAt->format('M d'),
@@ -2657,7 +2707,7 @@ class AdminPortalController extends Controller
         }
 
         if (in_array($doc->lifecycle_status, ['approved', 'archived'], true)) {
-            $doneAt = $doc->updated_at ?? now();
+            $doneAt = $doc->finished_at ?? now();
             $events[] = [
                 'label' => $doc->lifecycle_status === 'approved'
                     ? 'Finalized · Approved'

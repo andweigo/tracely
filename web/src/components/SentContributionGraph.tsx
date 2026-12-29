@@ -441,7 +441,7 @@ export const SentContributionGraph: React.FC<SentContributionGraphProps> = ({
               </div>
 
               <div
-                role="grid"
+                role="group"
                 aria-label="Daily sent contributions calendar"
                 style={{
                   display: 'flex',

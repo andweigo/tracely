@@ -4,7 +4,7 @@ import { Folder, FolderObjectItem } from '../components/Folder';
 import { ModalDialog } from '../components/Modals';
 import { paginateList, PaginationBar } from '../components/PaginationBar';
 import { DocumentCategory, DocumentRecord } from '../domain/types';
-import { useWebApp } from '../state/WebAppContext';
+import { useOlderMatches, useWebApp } from '../state/WebAppContext';
 import { sortDocumentRecords } from '../utils/inboxFilter';
 
 const CATEGORIES_PER_PAGE = 12;
@@ -43,6 +43,7 @@ export const CategoriesPage: React.FC = () => {
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<DocumentRecord | null>(null);
   const [docFilterQuery, setDocFilterQuery] = useState('');
+  useOlderMatches(docFilterQuery);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

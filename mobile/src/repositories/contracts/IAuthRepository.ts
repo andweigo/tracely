@@ -82,6 +82,7 @@ export interface AdminUpdateUserPayload {
 
 export interface IAuthRepository {
   login(identifier: string, password: string, deviceName: string): Promise<LoginResult>;
+  listSignUpOffices?(): Promise<ReadonlyArray<OfficeSummary>>;
   requestEmailCode?(email: string): Promise<{ message: string; devCode?: string }>;
   register(payload: RegisterAccountPayload): Promise<RegistrationResult>;
   checkRegistrationStatus?(statusToken: string): Promise<RegistrationStatusResult>;

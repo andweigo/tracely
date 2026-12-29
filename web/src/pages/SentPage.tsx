@@ -13,7 +13,7 @@ import {
   Send,
 } from 'lucide-react';
 import { DocumentRecord } from '../domain/types';
-import { useWebApp } from '../state/WebAppContext';
+import { useOlderMatches, useWebApp } from '../state/WebAppContext';
 import { SlaBadge, TierBadge } from '../components/Badges';
 import FuseButton from '../components/FuseButton';
 import { BatchTransmittalModal, EditDocumentModal, OpaqueQrModal } from '../components/Modals';
@@ -80,6 +80,7 @@ export const SentPage: React.FC = () => {
   const [dateFilter, setDateFilter] = useState<SentDateFilter>('all');
   const [sortMode, setSortMode] = useState<SentSortMode>('newest');
   const [query, setQuery] = useState('');
+  useOlderMatches(query);
   const [page, setPage] = useState(1);
   const [qrDoc, setQrDoc] = useState<DocumentRecord | null>(null);
   const [editDoc, setEditDoc] = useState<DocumentRecord | null>(null);

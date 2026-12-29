@@ -21,7 +21,7 @@ import {
   SentContributionGraph,
 } from '../components/SentContributionGraph';
 import { DocumentRecord, SentContributionReport } from '../domain/types';
-import { useWebApp } from '../state/WebAppContext';
+import { useOlderMatches, useWebApp } from '../state/WebAppContext';
 import { sortDocumentRecords } from '../utils/inboxFilter';
 import { isPendingReceiptForActor, isPendingSentByActor } from '../utils/sentFilter';
 
@@ -139,6 +139,7 @@ export const DashboardPage: React.FC = () => {
   const [categoryShelfQuery, setCategoryShelfQuery] = useState('');
   const [activeLedgerBucketId, setActiveLedgerBucketId] = useState<string | null>(null);
   const [ledgerQuery, setLedgerQuery] = useState('');
+  useOlderMatches(ledgerQuery);
   const [ledgerPeriod, setLedgerPeriod] = useState<LedgerPeriodFilter>('all');
   const [ledgerFormat, setLedgerFormat] = useState<LedgerFormatFilter>('all');
   const [ledgerPage, setLedgerPage] = useState(1);

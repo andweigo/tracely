@@ -43,7 +43,7 @@ const ROLES: ReadonlyArray<RoleConfig> = [
     summary:
       'Receive, review, comment, attach updates, and forward files from your desk or phone.',
     bullets: [
-      'Scan QR slips on Android or enter the 6-character code on desktop',
+      'Scan QR slips on Android, or type the slip’s receive code on desktop',
       'Pair your phone camera to attach paper pages to web drafts',
       'Capture proof photos offline and sync automatically later',
       'Assign a delegate while on leave so files keep moving',

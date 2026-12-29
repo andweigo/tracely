@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Document;
 use App\Models\RoutingTransaction;
 use App\Models\User;
-use App\Services\AccessPolicyService;
 use App\Services\SentContributionService;
 use App\Services\StalledDocumentAlertService;
 use Illuminate\Http\JsonResponse;
@@ -16,7 +15,6 @@ use Illuminate\Support\Carbon;
 class AnalyticsController extends Controller
 {
     public function __construct(
-        private readonly AccessPolicyService $policy,
         private readonly StalledDocumentAlertService $stalledService,
         private readonly SentContributionService $contributions,
     ) {}
@@ -38,28 +36,12 @@ class AnalyticsController extends Controller
         $actor = $request->user();
 
         $docs = Document::query()
-            ->with([
-                'category.slaPolicy.escalateToOffice',
-                'originOffice',
-                'currentOffice',
-                'currentHolder',
-                'participants',
-                'transactions.fromOffice',
-                'transactions.toOffice',
-            ])
-            ->orderByDesc('created_at')
-            ->get()
-            ->filter(function (Document $doc) use ($actor): bool {
-                if (in_array($actor->role, ['ict_admin', 'records_officer'], true)) {
-                    return true;
-                }
+            ->with(StalledDocumentAlertService::NEEDS)
+            ->when(! in_array($actor->role, ['ict_admin', 'records_officer'], true), fn ($q) => $q
+                ->where(fn ($w) => $w->visibleTo($actor)->orWhere(fn ($o) => $o->involvingOffice($actor->office_id))))
+            ->lazyById(500);
 
-                return $doc->involvesOffice($actor->office_id)
-                    || $this->policy->authorizeFullCustody($actor, $doc)['allowed'];
-            })
-            ->values();
-
-        $totalDocuments = $docs->count();
+        $totalDocuments = 0;
         $completedCount = 0;
         $activeCount = 0;
         $stalledCount = 0;
@@ -91,6 +73,7 @@ class AnalyticsController extends Controller
         }
 
         foreach ($docs as $doc) {
+            $totalDocuments++;
             $fmt = in_array($doc->copy_format, ['digital', 'hard_copy', 'hybrid'], true)
                 ? $doc->copy_format
                 : 'digital';
@@ -106,15 +89,15 @@ class AnalyticsController extends Controller
 
             if ($isCompleted) {
                 $completedCount++;
-                if ($doc->updated_at?->greaterThan($doc->sla_due_at)) {
+                if ($doc->finished_at?->greaterThan($doc->sla_due_at)) {
                     $finishedLateCount++;
                 }
-                $completedKey = $doc->updated_at?->format('Y-m');
+                $completedKey = $doc->finished_at?->format('Y-m');
                 if ($completedKey && isset($months[$completedKey])) {
                     $months[$completedKey]['completed_count']++;
                 }
-                if ($doc->created_at && $doc->updated_at) {
-                    $turnaroundHoursList[] = max(0.1, round($doc->created_at->diffInMinutes($doc->updated_at) / 60, 2));
+                if ($doc->created_at && $doc->finished_at) {
+                    $turnaroundHoursList[] = max(0.1, round($doc->created_at->diffInMinutes($doc->finished_at) / 60, 2));
                 }
             } else {
                 $activeCount++;

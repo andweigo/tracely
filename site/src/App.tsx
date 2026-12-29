@@ -50,7 +50,7 @@ const PAIN_COMPARISONS = [
   {
     index: '04',
     before: 'Documents sitting idle whenever an approver is away',
-    after: 'Out-of-office delegates and early reminders before due dates slip',
+    after: 'Out-of-office delegates, due-soon flags, and alerts when a file sits too long',
   },
 ] as const;
 

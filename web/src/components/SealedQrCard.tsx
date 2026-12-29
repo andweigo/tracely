@@ -120,16 +120,8 @@ export const SealedQrCard: React.FC<SealedQrCardProps> = ({
   return (
     <div
       data-testid={`sealed-qr-card-${doc.id}`}
-      role="button"
-      tabIndex={0}
       className={`doc-card sealed-qr-card${compact ? ' sealed-qr-card-compact' : ''}`}
       onClick={() => onScan(doc)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onScan(doc);
-        }
-      }}
     >
       <div className="sealed-qr-layout">
         <button

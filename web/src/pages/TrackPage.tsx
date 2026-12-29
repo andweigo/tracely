@@ -2,7 +2,7 @@ import { MoreMenu } from '../components/MoreMenu';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Download, MapPin, Printer, Search, X } from 'lucide-react';
 import { DocumentLifecycleStatus, DocumentTrackingSnapshot } from '../domain/types';
-import { useWebApp } from '../state/WebAppContext';
+import { useOlderMatches, useWebApp } from '../state/WebAppContext';
 import { paginateList, PaginationBar } from '../components/PaginationBar';
 import { TrackingLocationCard } from '../components/TrackingLocationCard';
 import { buildTrackedCsv, downloadCsvFile } from '../utils/exportCsv';
@@ -25,6 +25,7 @@ export const TrackPage: React.FC = () => {
   } = useWebApp();
 
   const [query, setQuery] = useState(() => focusedTrackCode ?? '');
+  useOlderMatches(query);
   const [scope, setScope] = useState<TrackScope>('all');
   const [page, setPage] = useState(1);
   const [lookupResult, setLookupResult] = useState<DocumentTrackingSnapshot | null>(null);
@@ -141,6 +142,8 @@ export const TrackPage: React.FC = () => {
       <div className="tab-scroll-row" role="tablist" aria-label="Tracking stage filter">
         <button
           type="button"
+          role="tab"
+          aria-selected={scope === 'all'}
           className={`tab-pill ${scope === 'all' ? 'tab-pill-active' : ''}`}
           onClick={() => {
             setScope('all');
@@ -151,6 +154,8 @@ export const TrackPage: React.FC = () => {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={scope === 'active'}
           className={`tab-pill ${scope === 'active' ? 'tab-pill-active' : ''}`}
           onClick={() => {
             setScope('active');
@@ -161,6 +166,8 @@ export const TrackPage: React.FC = () => {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={scope === 'completed'}
           className={`tab-pill ${scope === 'completed' ? 'tab-pill-active' : ''}`}
           onClick={() => {
             setScope('completed');

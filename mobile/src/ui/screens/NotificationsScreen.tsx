@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   AlertTriangle,
-  ArrowLeft,
   ArrowRightLeft,
   Bell,
   CheckCheck,
@@ -121,7 +120,6 @@ export const NotificationsScreen: React.FC = () => {
     isRefreshing,
     isBusy,
     isOnline,
-    goBack,
   } = useAppServices();
 
   const [subTab, setSubTab] = useState<'alerts' | 'offline_queue'>('alerts');

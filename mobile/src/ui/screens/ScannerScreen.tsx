@@ -3,7 +3,6 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import {
   Check,
   History,
-  KeyRound,
   Lock,
   MapPin,
   UploadCloud,
@@ -50,11 +49,6 @@ export const ScannerScreen: React.FC = () => {
     if (!actor) return [];
     return documents.filter((d) => d.latestTransaction?.canBeAcknowledgedBy(actor) || d.isSealed);
   }, [actor, documents]);
-
-  const targetedDoc = useMemo(() => {
-    if (!scannerTarget) return null;
-    return documents.find((d) => d.id === scannerTarget.documentId) ?? null;
-  }, [documents, scannerTarget]);
 
   const isSoftCopyTarget = scannerTarget?.copyFormat === DocumentCopyFormat.DIGITAL;
 

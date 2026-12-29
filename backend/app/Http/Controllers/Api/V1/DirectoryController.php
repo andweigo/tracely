@@ -22,7 +22,7 @@ class DirectoryController extends Controller
 {
     public function offices(): JsonResponse
     {
-        $offices = Office::query()->orderBy('name')->get();
+        $offices = Office::query()->where('pending', false)->orderBy('name')->get();
 
         return response()->json([
             'data' => $offices->map(fn (Office $o) => DtoSerializer::office($o))->values()->all(),

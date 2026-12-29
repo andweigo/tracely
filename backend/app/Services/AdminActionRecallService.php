@@ -262,7 +262,7 @@ class AdminActionRecallService
                 case 'document.complete':
                     if (is_array($before['document'] ?? null) && isset($before['document']['id'])) {
                         $d = $before['document'];
-                        Document::query()->where('id', $d['id'])->update([
+                        Document::query()->find($d['id'])?->update([
                             'lifecycle_status' => $d['lifecycle_status'],
                             'current_office_id' => $d['current_office_id'],
                             'current_holder_id' => $d['current_holder_id'],

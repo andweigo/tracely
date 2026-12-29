@@ -38,7 +38,18 @@ class Document extends Model
         return [
             'physical_page_count' => 'integer',
             'sla_due_at' => 'datetime',
+            'finished_at' => 'datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // Kept apart from updated_at, which any later change moves: archiving next month must not make on-time work late.
+        static::saving(function (Document $doc): void {
+            if ($doc->isDirty('lifecycle_status')) {
+                $doc->finished_at = in_array($doc->lifecycle_status, ['approved', 'archived'], true) ? ($doc->finished_at ?? now()) : null;
+            }
+        });
     }
 
     public function category(): BelongsTo
@@ -144,10 +155,7 @@ class Document extends Model
             ->orWhere('current_holder_id', $actor->id)
             ->orWhereHas('participants', fn ($p) => $p->where('users.id', $actor->id))
             ->orWhereHas('transactions', fn ($t) => $t->where('from_user_id', $actor->id)->orWhere('to_user_id', $actor->id));
-        $office = fn (Builder $q) => $q
-            ->where('origin_office_id', $actor->office_id)
-            ->orWhere('current_office_id', $actor->office_id)
-            ->orWhereHas('transactions', fn ($t) => $t->where('from_office_id', $actor->office_id)->orWhere('to_office_id', $actor->office_id));
+        $office = fn (Builder $q) => $q->involvingOffice($actor->office_id);
 
         return $query->where(function (Builder $q) use ($actor, $participant, $office): void {
             $q->where($participant);
@@ -157,6 +165,15 @@ class Document extends Model
             $tiers = $actor->role === 'unit_head' ? ['standard_internal', 'restricted'] : ['standard_internal'];
             $q->orWhere(fn (Builder $o) => $o->whereIn('confidentiality_tier', $tiers)->where($office));
         });
+    }
+
+    /** Same rule as involvesOffice, as a query. */
+    public function scopeInvolvingOffice(Builder $query, string $officeId): Builder
+    {
+        return $query->where(fn (Builder $q) => $q
+            ->where('origin_office_id', $officeId)
+            ->orWhere('current_office_id', $officeId)
+            ->orWhereHas('transactions', fn ($t) => $t->where('from_office_id', $officeId)->orWhere('to_office_id', $officeId)));
     }
 
     /** Open documents first, then the newest finished ones. */

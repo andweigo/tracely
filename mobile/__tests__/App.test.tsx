@@ -140,6 +140,31 @@ describe('DocsTracker React Native App', () => {
     expect(renderedText).not.toContain('SDO-OM-2026-000099');
   });
 
+  test('opens a document that is older than the loaded list, and refuses one that is not allowed', async () => {
+    const { deps } = createTestAppDependencies({ authenticatedUserId: 'usr-budget-1' });
+    const all = await deps.docRepo.listDocuments();
+    jest.spyOn(deps.docRepo, 'listDocuments').mockResolvedValue(all.filter((d) => d.id !== 'doc-115'));
+    const notice = (await deps.docRepo.listNotifications())[0];
+    let opened = 'doc-115';
+    jest.spyOn(deps.docRepo, 'listNotifications').mockImplementation(async () => [{ ...notice, id: `n-${opened}`, documentId: opened }] as never);
+    const openFromNotice = async () => {
+      const renderer = await mountApp(<App dependencies={deps} requireAuth />);
+      const press = async (match: (n: ReactTestRenderer.ReactTestInstance) => boolean) => {
+        const node = renderer.root.findAll((n) => typeof n.props.onPress === 'function' && match(n))[0];
+        await ReactTestRenderer.act(async () => {
+          node.props.onPress();
+        });
+      };
+      await press((n) => n.props.accessibilityLabel === 'Open navigation sidebar');
+      await press((n) => n.findAll((c) => c.props.children === 'Alerts & Sync').length > 0 && !n.props.accessibilityLabel);
+      await press((n) => n.findAll((c) => c.props.children === notice.title).length > 0 && !n.props.accessibilityLabel);
+      return extractRenderedText(renderer.toJSON());
+    };
+    expect(await openFromNotice()).toContain('SDO-OM-2026-000115');
+    opened = 'doc-099';
+    expect(await openFromNotice()).toContain('Access denied');
+  });
+
   test('lists documents sent by the user office inside TrackScreen without typing codes', async () => {
     const { deps } = createTestAppDependencies({ authenticatedUserId: 'usr-records-1' });
     const renderer = await mountApp(<App dependencies={deps} requireAuth />);

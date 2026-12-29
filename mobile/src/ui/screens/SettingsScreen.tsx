@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import {
-  ArrowLeft,
   Bell,
   Camera,
   ChevronRight,
@@ -54,7 +53,6 @@ export const SettingsScreen: React.FC = () => {
     updateFolderAppearance,
     signOutAndWipeCache,
     setActiveTab,
-    goBack,
     notify,
   } = useAppServices();
 

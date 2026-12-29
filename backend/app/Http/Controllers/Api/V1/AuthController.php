@@ -168,6 +168,7 @@ class AuthController extends Controller
                 'code' => $officeCode,
                 'name' => $customName,
                 'is_custom' => true,
+                'pending' => true, // hidden from everyone until one of its people is approved (see User::booted)
             ]);
         }
 
@@ -419,7 +420,7 @@ class AuthController extends Controller
         $currentToken = $user->currentAccessToken();
         $currentId = $currentToken instanceof PersonalAccessToken ? $currentToken->id : null;
 
-        $tokens = $user->tokens()->orderByDesc('last_used_at')->get();
+        $tokens = $user->tokens()->where('expires_at', '>', now())->orderByDesc('last_used_at')->get();
 
         return response()->json([
             'data' => $tokens->map(
@@ -530,6 +531,7 @@ class AuthController extends Controller
         $identifier = trim($validated['identifier']);
         $upper = strtoupper($identifier);
         $lower = strtolower($identifier);
+        $this->assertStrongPassword($validated['new_password']);
 
         $user = User::query()
             ->whereRaw('UPPER(employee_id) = ?', [$upper])
@@ -540,7 +542,6 @@ class AuthController extends Controller
             throw new ApiDomainException('INVALID_CODE', 'That code is wrong or has expired. Check the newest email, or ask for a new code.', 422);
         }
 
-        $this->assertStrongPassword($validated['new_password']);
         $this->otp->verify('reset', $user->email, $validated['reset_code']);
 
         $user->update([
@@ -635,6 +636,7 @@ class AuthController extends Controller
                 'message' => 'Account is already approved.',
             ]);
         }
+        $this->assertStillPending($target);
 
         $target->update([
             'approval_status' => 'approved',
@@ -677,6 +679,7 @@ class AuthController extends Controller
         if ($target->id === $actor->id) {
             throw new ApiDomainException('INVALID_ACTION', 'You cannot reject your own account.');
         }
+        $this->assertStillPending($target);
 
         $target->update([
             'approval_status' => 'rejected',
@@ -738,7 +741,7 @@ class AuthController extends Controller
         $rawEmpId = trim((string) ($validated['employee_id'] ?? ''));
         $employeeId = $rawEmpId !== ''
             ? strtoupper($rawEmpId)
-            : 'TRC-'.str_pad((string) (User::query()->count() + 1001), 4, '0', STR_PAD_LEFT);
+            : User::nextEmployeeId();
         $email = strtolower(trim($validated['email']));
 
         if (User::query()->whereRaw('UPPER(employee_id) = ?', [$employeeId])->exists()) {
@@ -809,6 +812,9 @@ class AuthController extends Controller
 
         if (array_key_exists('active', $validated) && ! $validated['active'] && $target->id === $actor->id) {
             throw new ApiDomainException('SELF_DEACTIVATE_BLOCKED', 'You cannot deactivate your own active admin account.');
+        }
+        if (isset($validated['role']) && $validated['role'] !== 'ict_admin' && $target->id === $actor->id) {
+            throw new ApiDomainException('SELF_DEMOTE_BLOCKED', 'You cannot remove your own System Admin role. Ask another System Admin.');
         }
 
         $updates = [];
@@ -976,6 +982,14 @@ class AuthController extends Controller
         $this->realtime->publish('directory_updated', [$actor->office_id, $office->id]);
 
         return response()->json(['data' => DtoSerializer::office($office->fresh())]);
+    }
+
+    /** Approvers decide on new sign-ups only. Closing or reopening an account is up to a System Admin. */
+    private function assertStillPending(User $target): void
+    {
+        if ($target->approval_status !== 'pending') {
+            throw new ApiDomainException('NOT_PENDING', "{$target->full_name} is not waiting for approval.");
+        }
     }
 
     private function assertSystemAdmin(User $actor): void

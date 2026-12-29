@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseOpaqueQrToken } from '../src/domain/qrPolicy';
 import type { DocumentRecord, Personnel } from '../src/domain/types';
 import { LaravelSanctumGateway, MAX_UPLOAD_BYTES } from '../src/services/webApiClient';
+import { parseWebHash } from '../src/utils/hashRouter';
 import { isPendingReceiptForActor } from '../src/utils/sentFilter';
 
 const gateway = () => new LaravelSanctumGateway(() => 'https://api.example.ph/api/v1', () => 'tok', false);
@@ -12,6 +13,10 @@ describe('production rules', () => {
   it('reads the receive code printed on a slip, with or without the dash', () => {
     expect(parseOpaqueQrToken('9f4a-8b12')).toEqual({ kind: 'document', opaqueToken: '9F4A-8B12' });
     expect(parseOpaqueQrToken('9F4A8B12')).toEqual({ kind: 'document', opaqueToken: '9F4A8B12' });
+  });
+
+  it('survives a damaged link', () => {
+    expect(parseWebHash('#/verify/%')).toMatchObject({ route: 'verify', verifyToken: '%' });
   });
 
   it('refuses a file over the host limit before sending anything', async () => {

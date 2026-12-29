@@ -6,9 +6,7 @@ use App\Http\Middleware\EnsureAdminActionPasswordConfirmed;
 use App\Http\Middleware\EnsureSystemAdmin;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
-});
+Route::redirect('/', '/admin');
 
 Route::get('/download', [MobileReleaseController::class, 'showDownloadPage'])
     ->middleware('throttle:mobile-download-page')
@@ -72,7 +70,7 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
         Route::post('/alerts/run-stalled-sweep', [AdminPortalController::class, 'runStalledSweep'])->name('alerts.sweep');
 
         // 07 / Security & Infrastructure Governance
-        Route::delete('/sessions/{tokenId}', [AdminPortalController::class, 'revokeSession'])->name('sessions.revoke');
+        Route::delete('/sessions/{tokenId}', [AdminPortalController::class, 'revokeSession'])->name('sessions.revoke')->middleware(EnsureSystemAdmin::class);
         Route::post('/sessions/revoke-all-non-admin', [AdminPortalController::class, 'revokeAllStaffSessions'])->name('sessions.revoke-all')->middleware(EnsureSystemAdmin::class);
         Route::post('/integrity/verify', [AdminPortalController::class, 'runIntegrityAudit'])->name('integrity.verify');
         Route::post('/diagnostics/test-push', [AdminPortalController::class, 'sendDiagnosticPush'])->name('diagnostics.test-push');

@@ -84,6 +84,10 @@ export class HttpAuthRepository implements IAuthRepository {
     return this._toLoginResult(res);
   }
 
+  public async listSignUpOffices(): Promise<ReadonlyArray<OfficeSummary>> {
+    return (await this._api.get<{ data: OfficeSummary[] }>('/auth/offices')).data;
+  }
+
   public async requestEmailCode(email: string): Promise<{ message: string; devCode?: string }> {
     const res = await this._api.post<{ message: string; dev_code?: string }>('/auth/register/code', { email });
     return { message: res.message, devCode: res.dev_code };

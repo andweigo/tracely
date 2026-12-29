@@ -65,7 +65,7 @@ export const LoginPage: React.FC = () => {
   const [employeeId, setEmployeeId] = useState('');
   const [email, setEmail] = useState('');
   const [position, setPosition] = useState('');
-  const [selectedOfficeCode, setSelectedOfficeCode] = useState('RECORDS');
+  const [pickedOfficeCode, setSelectedOfficeCode] = useState('RECORDS');
   const [customOfficeCode, setCustomOfficeCode] = useState('');
   const [customOfficeName, setCustomOfficeName] = useState('');
   const [regPassword, setRegPassword] = useState('');
@@ -83,6 +83,10 @@ export const LoginPage: React.FC = () => {
   const [legalModalTab, setLegalModalTab] = useState<LegalDocumentType | null>(null);
 
   const availableOffices = offices.length > 0 ? offices : DEFAULT_OFFICES;
+  const selectedOfficeCode =
+    pickedOfficeCode === CUSTOM_OFFICE_KEY || availableOffices.some((o) => o.code === pickedOfficeCode)
+      ? pickedOfficeCode
+      : availableOffices[0].code;
   const isCustomOffice = selectedOfficeCode === CUSTOM_OFFICE_KEY;
   const regPasswordHints = useMemo(
     () => [employeeId.trim(), (email.split('@')[0] ?? '').trim()].filter(Boolean),

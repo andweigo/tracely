@@ -17,7 +17,7 @@ import {
   DocumentUnlockChallenge,
   DocumentUpdatePayload,
   OfficeSummary,
-  PaginatedDocumentsResult,
+  DocumentSearchResult,
   PendingApprovalStatus,
   PendingRegistrationRecord,
   PendingRegistrationSummary,
@@ -137,14 +137,8 @@ export interface WebContextValue {
   deleteRoutingTemplate(templateId: string): Promise<void>;
   getTurnaroundAnalytics(): Promise<TurnaroundAnalyticsReport>;
   getSentContributions(): Promise<SentContributionReport>;
-  listDocumentsPage(params: {
-    q?: string;
-    status?: string;
-    copyFormat?: string;
-    categoryId?: string;
-    page?: number;
-    perPage?: number;
-  }): Promise<PaginatedDocumentsResult>;
+  searchOlder(query: string): Promise<void>;
+  loadDocument(documentId: string): Promise<void>;
   verifyPublicTransmittal(token: string): Promise<{
     readonly trackingCode: string;
     readonly lifecycleStatus: string;
@@ -276,6 +270,15 @@ export interface WebContextValue {
 }
 
 const WebAppContext = createContext<WebContextValue | null>(null);
+
+const NOTHING_OLDER: DocumentSearchResult = { documents: [], trackedSnapshots: [] };
+const documentKey = (doc: DocumentRecord): string => doc.id;
+const snapshotKey = (snap: DocumentTrackingSnapshot): string => snap.documentId;
+
+function missingFrom<T>(list: ReadonlyArray<T>, candidates: ReadonlyArray<T>, key: (item: T) => string): T[] {
+  const known = new Set(list.map(key));
+  return candidates.filter((item) => !known.has(key(item)));
+}
 const STORAGE_KEY_RECENT_SCANS = '@sdo_doctrack/web_recent_scans';
 const STORAGE_KEY_BEARER_TOKEN = '@sdo_doctrack/web_bearer_token';
 const STORAGE_KEY_ACTOR = '@sdo_doctrack/web_actor';
@@ -627,8 +630,17 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
 
   const [offices, setOffices] = useState<ReadonlyArray<OfficeSummary>>([]);
   const [personnelDirectory, setPersonnelDirectory] = useState<ReadonlyArray<Personnel>>([]);
-  const [documents, setDocuments] = useState<ReadonlyArray<DocumentRecord>>([]);
-  const [trackedSnapshots, setTrackedSnapshots] = useState<ReadonlyArray<DocumentTrackingSnapshot>>([]);
+  const [recentDocuments, setDocuments] = useState<ReadonlyArray<DocumentRecord>>([]);
+  const [recentSnapshots, setTrackedSnapshots] = useState<ReadonlyArray<DocumentTrackingSnapshot>>([]);
+  const [older, setOlder] = useState<DocumentSearchResult>(NOTHING_OLDER);
+  const documents = useMemo(
+    () => [...recentDocuments, ...missingFrom(recentDocuments, older.documents, documentKey)],
+    [recentDocuments, older],
+  );
+  const trackedSnapshots = useMemo(
+    () => [...recentSnapshots, ...missingFrom(recentSnapshots, older.trackedSnapshots, snapshotKey)],
+    [recentSnapshots, older],
+  );
   const [categories, setCategories] = useState<ReadonlyArray<DocumentCategory>>([]);
   const [notifications, setNotifications] = useState<ReadonlyArray<PrivacySafeNotification>>([]);
   const [auditLogs, setAuditLogs] = useState<ReadonlyArray<AuditLogEntry>>([]);
@@ -730,6 +742,7 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
     setActor(null);
     setDocuments([]);
     setTrackedSnapshots([]);
+    setOlder(NOTHING_OLDER);
     setNotifications([]);
     setAuditLogs([]);
     setActiveSessions([]);
@@ -813,6 +826,36 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
 
   const documentsRef = useRef<ReadonlyArray<DocumentRecord>>(documents);
   documentsRef.current = documents;
+  const snapshotsRef = useRef<ReadonlyArray<DocumentTrackingSnapshot>>(trackedSnapshots);
+  snapshotsRef.current = trackedSnapshots;
+
+  const searchOlder = useCallback(
+    async (query: string) => {
+      const askedBy = actorIdRef.current;
+      const found = askedBy ? await activeGateway.searchDocuments?.(query) : undefined;
+      if (!found || actorIdRef.current !== askedBy) return;
+      const newDocuments = missingFrom(documentsRef.current, found.documents, documentKey);
+      const newSnapshots = missingFrom(snapshotsRef.current, found.trackedSnapshots, snapshotKey);
+      if (newDocuments.length === 0 && newSnapshots.length === 0) return;
+      setOlder((prev) => ({
+        documents: [...prev.documents, ...missingFrom(prev.documents, newDocuments, documentKey)],
+        trackedSnapshots: [...prev.trackedSnapshots, ...missingFrom(prev.trackedSnapshots, newSnapshots, snapshotKey)],
+      }));
+    },
+    [activeGateway],
+  );
+
+  /** For a document the lists don't hold, such as an old link. */
+  const loadDocument = useCallback(
+    async (documentId: string) => {
+      const askedBy = actorIdRef.current;
+      if (!activeGateway.getDocument) throw new Error('Document not found.');
+      const found = await activeGateway.getDocument(documentId);
+      if (actorIdRef.current !== askedBy) return;
+      setOlder((prev) => ({ ...prev, documents: [...prev.documents, ...missingFrom(prev.documents, [found], documentKey)] }));
+    },
+    [activeGateway],
+  );
 
   const openSoftCopyUnlock = useCallback((doc: DocumentRecord) => {
     setHardCopyReceiveDocId(null);
@@ -1033,6 +1076,12 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
     userPreferences.desktopNotifications,
     userPreferences.notificationSound,
   ]);
+
+  const signedOut = !actor;
+  useEffect(() => {
+    if (!signedOut) return;
+    activeGateway.listSignUpOffices?.().then(setOffices).catch(() => {}); // the form has a built-in list to fall back on
+  }, [signedOut, activeGateway]);
 
   useEffect(() => {
     if (!shouldBootstrap || initialBootDoneRef.current) return;
@@ -1679,35 +1728,8 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
     },
     getTurnaroundAnalytics: getTurnaroundAnalyticsStable,
     getSentContributions: getSentContributionsStable,
-    listDocumentsPage: async (params) => {
-      if (activeGateway.listDocumentsPage) {
-        return activeGateway.listDocumentsPage(params);
-      }
-      const perPage = params.perPage ?? 15;
-      const page = params.page ?? 1;
-      const q = (params.q ?? '').trim().toLowerCase();
-      const filtered = documentsRef.current.filter((d) => {
-        if (params.status && d.lifecycleStatus !== params.status) return false;
-        if (params.copyFormat && d.copyFormat !== params.copyFormat) return false;
-        if (params.categoryId && d.categoryId !== params.categoryId) return false;
-        if (q) {
-          const hay = `${d.trackingCode} ${d.title} ${d.categoryName} ${d.currentOffice.code}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      });
-      const lastPage = Math.max(1, Math.ceil(filtered.length / perPage));
-      const safePage = Math.min(Math.max(1, page), lastPage);
-      return {
-        data: filtered.slice((safePage - 1) * perPage, safePage * perPage),
-        meta: {
-          currentPage: safePage,
-          lastPage,
-          perPage,
-          total: filtered.length,
-        },
-      };
-    },
+    searchOlder,
+    loadDocument,
     verifyPublicTransmittal: verifyPublicTransmittalStable,
     hasScreenBeenOpened,
     markScreenOpened,
@@ -1893,21 +1915,29 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
           remarks: payload.remarks,
         });
 
-        for (let i = 0; i < rest.length; i += 1) {
-          currentDoc = await activeGateway.uploadRevision({
-            documentId: currentDoc.id,
-            file: rest[i].file,
-            fileName: rest[i].fileName,
-            sha256Checksum: rest[i].sha256Checksum,
-            revisionNote: `Supporting attachment (${i + 2} of ${payload.files.length})`,
-          });
-        }
+        try {
+          for (let i = 0; i < rest.length; i += 1) {
+            currentDoc = await activeGateway.uploadRevision({
+              documentId: currentDoc.id,
+              file: rest[i].file,
+              fileName: rest[i].fileName,
+              sha256Checksum: rest[i].sha256Checksum,
+              revisionNote: `Supporting attachment (${i + 2} of ${payload.files.length})`,
+            });
+          }
 
-        if (payload.recipientUserId) {
-          currentDoc = await activeGateway.forwardDocument(
-            currentDoc.id,
-            payload.recipientUserId,
-            payload.remarks ?? '',
+          if (payload.recipientUserId) {
+            currentDoc = await activeGateway.forwardDocument(
+              currentDoc.id,
+              payload.recipientUserId,
+              payload.remarks ?? '',
+            );
+          }
+        } catch (err) {
+          // Part of it is saved already. Say so, or the sender starts over and makes a second copy.
+          upsertDocument(currentDoc);
+          throw new Error(
+            `Saved ${currentDoc.versions.length} of ${payload.files.length} files as ${currentDoc.trackingCode}, but it was not sent. Open it to add the rest and forward it, instead of sending again. (${normalizeWebErrorMessage(err)})`,
           );
         }
 
@@ -1940,18 +1970,27 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
               : payload.title.trim()
                 ? buildBatchItemTitle(payload.title, effectiveName)
                 : effectiveName.replace(/\.[^.]+$/, '').trim() || effectiveName;
-          const created = await activeGateway.createDigitalDocument({
-            title: itemTitle,
-            categoryId: payload.categoryId,
-            confidentialityTier: payload.confidentialityTier,
-            file: item.file,
-            fileName: item.fileName,
-            sha256Checksum: item.sha256Checksum,
-            recipientUserId: payload.recipientUserId,
-            remarks: payload.remarks,
-          });
-          upsertDocument(created);
-          createdList.push(created);
+          try {
+            const created = await activeGateway.createDigitalDocument({
+              title: itemTitle,
+              categoryId: payload.categoryId,
+              confidentialityTier: payload.confidentialityTier,
+              file: item.file,
+              fileName: item.fileName,
+              sha256Checksum: item.sha256Checksum,
+              recipientUserId: payload.recipientUserId,
+              remarks: payload.remarks,
+            });
+            upsertDocument(created);
+            createdList.push(created);
+          } catch (err) {
+            if (createdList.length === 0) throw err;
+            notify(
+              'error',
+              `${createdList.length} of ${payload.files.length} went through. The rest are still listed here: ${normalizeWebErrorMessage(err)}`,
+            );
+            return createdList;
+          }
         }
         notify('success', `Dispatched ${createdList.length} document(s).`);
         return createdList;
@@ -2407,6 +2446,17 @@ export const WebAppProvider: React.FC<WebAppProviderProps> = ({
 
   return <WebAppContext.Provider value={value}>{children}</WebAppContext.Provider>;
 };
+
+/** Lists hold the newest 300 documents. While someone searches, also ask the server for older ones. */
+export function useOlderMatches(query: string): void {
+  const { searchOlder } = useWebApp();
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 3) return undefined;
+    const timer = window.setTimeout(() => void searchOlder(q).catch(() => {}), 400);
+    return () => window.clearTimeout(timer);
+  }, [query, searchOlder]);
+}
 
 export function useWebApp(): WebContextValue {
   const ctx = useContext(WebAppContext);

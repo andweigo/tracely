@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   AlertOctagon,
@@ -11,7 +11,6 @@ import {
   FileText,
   FileUp,
   GraduationCap,
-  KeyRound,
   Keyboard,
   Lock,
   Menu,
@@ -139,6 +138,15 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
   const [commentVisibility, setCommentVisibility] = useState<CommentVisibility>('cross_office');
 
   const doc = documentId ? documents.find((d) => d.id === documentId) : undefined;
+  const refreshDocumentRef = useRef(refreshDocument);
+  refreshDocumentRef.current = refreshDocument;
+  // Older than the newest 300, or opened from an old notice: ask the server for it.
+  const [deniedId, setDeniedId] = useState<string | null>(null);
+  const wanted = doc ? null : documentId;
+  useEffect(() => {
+    if (!wanted || !actor?.id) return;
+    refreshDocumentRef.current(wanted).catch(() => setDeniedId(wanted));
+  }, [wanted, actor?.id]);
   const activeDocId = doc?.id ?? null;
   const activeActorId = actor?.id ?? null;
   const isDocSealedForActor = Boolean(
@@ -224,7 +232,9 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
         </Pressable>
         <View style={styles.deniedCard}>
           <Text style={styles.deniedText}>
-            Access denied or document is outside your office custody scope.
+            {wanted && deniedId !== wanted
+              ? 'Opening document…'
+              : 'Access denied or document is outside your office custody scope.'}
           </Text>
         </View>
       </View>
@@ -1148,20 +1158,22 @@ export const DocumentDetailScreen: React.FC<DocumentDetailScreenProps> = ({ docu
         doc.lifecycleStatus !== DocumentLifecycleStatus.APPROVED &&
         doc.lifecycleStatus !== DocumentLifecycleStatus.ARCHIVED ? (
           <>
-            <Pressable
-              testID="mobile-open-edit-doc-btn"
-              onPress={() => {
-                setShowMoreActions(false);
-                setEditTitle(doc.title);
-                setEditPhysicalRef(doc.physicalReference ?? '');
-                setEditPageCount(doc.physicalPageCount ? String(doc.physicalPageCount) : '');
-                setShowEditSheet(true);
-              }}
-              style={styles.menuRow}
-            >
-              <Pencil size={18} color={SDO_COLORS.navy} />
-              <Text style={styles.menuText}>Edit Document Details</Text>
-            </Pressable>
+            {doc.originOffice.id === actor.office.id ? (
+              <Pressable
+                testID="mobile-open-edit-doc-btn"
+                onPress={() => {
+                  setShowMoreActions(false);
+                  setEditTitle(doc.title);
+                  setEditPhysicalRef(doc.physicalReference ?? '');
+                  setEditPageCount(doc.physicalPageCount ? String(doc.physicalPageCount) : '');
+                  setShowEditSheet(true);
+                }}
+                style={styles.menuRow}
+              >
+                <Pencil size={18} color={SDO_COLORS.navy} />
+                <Text style={styles.menuText}>Edit Document Details</Text>
+              </Pressable>
+            ) : null}
             <Pressable
               onPress={() => {
                 setShowMoreActions(false);

@@ -62,7 +62,7 @@ class AppServiceProvider extends ServiceProvider
 
             return [
                 Limit::perMinute(10)->by($ip.'|'.$identifier),
-                Limit::perMinute(25)->by('login-ip:'.$ip),
+                Limit::perMinute(60)->by('login-ip:'.$ip), // a whole office shares one address
             ];
         });
 
@@ -71,8 +71,9 @@ class AppServiceProvider extends ServiceProvider
             $ip = (string) $request->ip();
 
             return [
-                Limit::perMinute(5)->by('reg-min:'.$ip),
-                Limit::perHour(60)->by('reg-hr:'.$ip),
+                Limit::perMinute(5)->by('reg-min:'.$ip.'|'.strtolower(trim((string) $request->string('email')))),
+                Limit::perMinute(60)->by('reg-ip:'.$ip),
+                Limit::perHour(300)->by('reg-hr:'.$ip),
             ];
         });
 
@@ -110,25 +111,31 @@ class AppServiceProvider extends ServiceProvider
         });
 
         RateLimiter::for('auth-password-reset', function (Request $request): array {
-            $identifier = strtolower(trim((string) $request->input('identifier', 'guest')));
+            $identifier = strtolower(trim((string) $request->input('identifier', $request->input('email', 'guest'))));
             $ip = (string) $request->ip();
 
             return [
                 Limit::perMinute(5)->by($ip.'|'.$identifier),
-                Limit::perMinute(12)->by('reset-ip:'.$ip),
+                Limit::perMinute(60)->by('reset-ip:'.$ip),
+                Limit::perHour(300)->by('reset-hr:'.$ip),
             ];
         });
 
         RateLimiter::for('auth-registration-status', function (Request $request): Limit {
-            return Limit::perMinute(30)->by((string) $request->ip());
+            // By person, not address: a room of people waiting for approval checks this every 15 seconds each.
+            return Limit::perMinute(30)->by('reg-status:'.sha1((string) $request->route('token')));
+        });
+
+        RateLimiter::for('password-change', function (Request $request): Limit {
+            return Limit::perMinute(5)->by('password-change:'.$request->user()?->id);
         });
 
         RateLimiter::for('mobile-download-page', function (Request $request): Limit {
-            return Limit::perMinute(45)->by('dl-page:'.$request->ip());
+            return Limit::perMinute(120)->by('dl-page:'.$request->ip());
         });
 
         RateLimiter::for('mobile-download-apk', function (Request $request): Limit {
-            return Limit::perMinute(12)->by('dl-apk:'.$request->ip());
+            return Limit::perMinute(120)->by('dl-apk:'.$request->ip());
         });
     }
 }

@@ -753,7 +753,7 @@ describe('DocsTracker Web App', () => {
     });
     expect(screen.queryByText('Unauthenticated.')).toBeNull();
 
-    const workspaceCalls = authHeadersSeen.filter((c) => !c.path.endsWith('/auth/login'));
+    const workspaceCalls = authHeadersSeen.filter((c) => !c.path.includes('/auth/'));
     expect(workspaceCalls.length).toBeGreaterThanOrEqual(6);
     for (const call of workspaceCalls) {
       expect(call.auth).toBe('Bearer sanctum-token-live-1');
@@ -2568,6 +2568,49 @@ describe('DocsTracker Web App', () => {
     await waitFor(() => {
       expect(recallTransfer).toHaveBeenCalledWith('doc-fuse-1');
     });
+  });
+
+  it('searching also finds documents older than the lists hold', async () => {
+    const { user: actor } = (await createMockGateway().login('x', 'y')) as { user: Personnel };
+    const old = {
+      id: 'doc-old', trackingCode: 'SDO-OM-2020-000001', title: 'Zebra crossing permit', categoryId: 'cat-bur', categoryName: 'BUR',
+      lifecycleStatus: 'approved', confidentialityTier: 'standard_internal', copyFormat: 'hard_copy', slaState: 'on_track',
+      originOffice: actor.office, currentOffice: actor.office, originUserId: actor.id, currentHolderId: actor.id,
+      explicitParticipantIds: [actor.id], versions: [], transactions: [], externalMilestones: [], createdAt: '2020-01-01T00:00:00Z',
+    } as unknown as DocumentRecord;
+    const searchDocuments = vi.fn(async () => ({ documents: [old], trackedSnapshots: [] }));
+    render(<App gateway={createMockGateway({ searchDocuments })} initialActor={actor} firstVisitSkeletonMs={0} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Completed$/i }));
+    fireEvent.change(await screen.findByLabelText('Search completed documents'), { target: { value: 'zebra' } });
+    expect(await screen.findByText('Zebra crossing permit')).toBeTruthy();
+    expect(searchDocuments).toHaveBeenCalledWith('zebra');
+  });
+
+  it('never shows another document when the one asked for is not in the list', async () => {
+    const { user: actor } = (await createMockGateway().login('x', 'y')) as { user: Personnel };
+    const doc = (id: string, title: string) => ({
+      id, trackingCode: id, title, categoryId: 'cat-bur', categoryName: 'BUR',
+      lifecycleStatus: 'in_review', confidentialityTier: 'standard_internal', copyFormat: 'hard_copy', slaState: 'on_track', slaDueAt: '2030-01-01T00:00:00Z',
+      originOffice: actor.office, currentOffice: actor.office, originUserId: actor.id, currentHolderId: actor.id,
+      explicitParticipantIds: [actor.id], versions: [], transactions: [], externalMilestones: [], createdAt: '2020-01-01T00:00:00Z',
+    }) as unknown as DocumentRecord;
+    const base = await createMockGateway().listWorkspace();
+    const getDocument = vi.fn(async (id: string) => {
+      if (id === 'doc-old') return doc(id, 'The old one');
+      throw new Error('Not allowed');
+    });
+    const gateway = createMockGateway({ getDocument, listWorkspace: async () => ({ ...base, documents: [doc('doc-first', 'First in the list')] }) });
+    window.location.hash = '#/document/doc-old';
+    const view = render(<App gateway={gateway} initialActor={actor} firstVisitSkeletonMs={0} />);
+    expect(await screen.findByRole('heading', { name: 'The old one' })).toBeTruthy();
+    view.unmount();
+
+    window.location.hash = '#/document/doc-hidden';
+    render(<App gateway={gateway} initialActor={actor} firstVisitSkeletonMs={0} />);
+    expect(await screen.findByText('You can’t open this document')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Forward/ })).toBeNull();
+    window.location.hash = '';
   });
 
   it('removes completed documents from Inbox into Completed screen, requires forward verification, and allows Release / Send Back on approved documents', async () => {

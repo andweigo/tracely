@@ -50,7 +50,9 @@ class SecurityAndFloodShield
         $ipHash = sha1($ip);
         $banKey = "tracely:ddos:ban:{$ipHash}";
 
-        if ($shieldActive && Cache::has($banKey)) {
+        // Signed-in people keep working when someone else on the same office connection is blocked.
+        $signedIn = $request->bearerToken() !== null || $request->hasCookie((string) config('session.cookie'));
+        if ($shieldActive && ! $signedIn && Cache::has($banKey)) {
             $retryAfter = max(1, (int) Cache::get("{$banKey}:until", time() + 60) - time());
 
             if ($request->is('api/*') || $request->expectsJson()) {

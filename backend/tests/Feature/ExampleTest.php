@@ -8,12 +8,10 @@ use Tests\TestCase;
 class ExampleTest extends TestCase
 {
     /**
-     * A basic test example.
+     * The bare address opens the portal, not a framework page.
      */
-    public function test_the_application_returns_a_successful_response(): void
+    public function test_the_home_address_opens_the_portal(): void
     {
-        $response = $this->get('/');
-
-        $response->assertStatus(200);
+        $this->get('/')->assertRedirect('/admin');
     }
 }

@@ -2,6 +2,7 @@
 
 use App\Models\DesktopPairing;
 use App\Models\DocumentUnlockChallenge;
+use App\Models\MobileCapture;
 use App\Models\Office;
 use App\Models\User;
 use App\Services\StalledDocumentAlertService;
@@ -9,6 +10,7 @@ use Database\Seeders\DirectorySeeder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 $approveHandler = function (string $identifier): int {
@@ -65,20 +67,34 @@ Artisan::command('tracely:prune-ephemeral', function (): int {
         })
         ->delete();
 
-    $deletedPairings = DesktopPairing::query()
-        ->where('expires_at', '<', $cutoff)
-        ->delete();
+    $oldPairings = DesktopPairing::query()->where('expires_at', '<', $cutoff);
+    $photos = $oldPairings->pluck('attached_storage_key')->filter()->all();
+    Storage::disk('local')->delete($photos);
+    MobileCapture::query()->whereIn('storage_key', $photos)->delete();
+    $deletedPairings = $oldPairings->delete();
+
+    $this->callSilently('sanctum:prune-expired', ['--hours' => 24]);
+    if (config('cache.default') === 'database') {
+        DB::table('cache')->where('expiration', '<', time())->delete();
+    }
 
     $this->info(
         "Pruned {$deletedChallenges} unlock challenge(s) and {$deletedPairings} desktop pairing(s)."
     );
 
     return self::SUCCESS;
-})->purpose('Prune expired Tracely unlock challenges and desktop pairings');
+})->purpose('Clear expired unlock codes, desktop pairings and their photos, sign-ins and cache');
 
 Artisan::command('tracely:ensure-admin', function (): int {
     $email = strtolower(trim((string) config('app.admin_email')));
     if ($email === '' || User::query()->where('role', 'ict_admin')->where('active', true)->exists()) {
+        return self::SUCCESS;
+    }
+    // Nobody can manage the system any more. Give it back to the owner of ADMIN_EMAIL.
+    if ($known = User::query()->whereRaw('LOWER(email) = ?', [$email])->first()) {
+        $known->update(['role' => 'ict_admin', 'active' => true, 'approval_status' => 'approved']);
+        $this->info("There was no active System Admin, so {$email} is one again.");
+
         return self::SUCCESS;
     }
     if (! Office::query()->exists()) {
@@ -87,7 +103,7 @@ Artisan::command('tracely:ensure-admin', function (): int {
 
     User::query()->create([
         'id' => 'usr-'.Str::uuid(),
-        'employee_id' => 'ADMIN-0001',
+        'employee_id' => User::query()->where('employee_id', 'ADMIN-0001')->exists() ? 'ADMIN-'.strtoupper(Str::random(6)) : 'ADMIN-0001',
         'full_name' => 'System Admin',
         'email' => $email,
         'position' => 'System Administrator',

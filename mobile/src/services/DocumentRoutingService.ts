@@ -44,8 +44,8 @@ export class DocumentRoutingService {
     return this._docRepo.listPersonnel();
   }
 
-  public async listAccessibleDocuments(actor: Personnel): Promise<ReadonlyArray<Document>> {
-    const docs = await this._docRepo.listDocuments();
+  public async listAccessibleDocuments(actor: Personnel, search?: string): Promise<ReadonlyArray<Document>> {
+    const docs = await this._docRepo.listDocuments(search);
     return docs.filter((doc) => this._policy.authorize(actor, doc).allowed);
   }
 
@@ -55,10 +55,11 @@ export class DocumentRoutingService {
    */
   public async listTrackedDocuments(
     actor: Personnel,
+    search?: string,
   ): Promise<ReadonlyArray<DocumentTrackingSnapshot>> {
     const [summaries, fullDocs] = await Promise.all([
-      this._docRepo.listTrackedSummaries().catch(() => []),
-      this._docRepo.listDocuments().catch(() => []),
+      this._docRepo.listTrackedSummaries(search).catch(() => []),
+      this._docRepo.listDocuments(search).catch(() => []),
     ]);
 
     const byDocId = new Map<string, DocumentTrackingSnapshot>();

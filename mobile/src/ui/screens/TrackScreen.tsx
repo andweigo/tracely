@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { ArrowLeft, MapPin, Search, X } from 'lucide-react-native';
 import type { DocumentTrackingSnapshot } from '../../domain/security/AccessPolicy';
-import { useAppServices } from '../../state/AppServiceContext';
+import { useAppServices, useOlderMatches } from '../../state/AppServiceContext';
 import { MobileScreenHeader } from '../components/MobileTopBars';
 import {
   TrackingGroupedList,
@@ -26,7 +26,6 @@ export const TrackScreen: React.FC = () => {
     trackedSnapshots,
     trackDocumentByCode,
     openDocument,
-    goBack,
     refreshWorkspace,
     isRefreshing,
     isBusy,
@@ -35,6 +34,7 @@ export const TrackScreen: React.FC = () => {
   } = useAppServices();
 
   const [searchQuery, setSearchQuery] = useState(() => focusedTrackCode ?? '');
+  useOlderMatches(searchQuery);
   const [scope, setScope] = useState<TrackerScope>(() =>
     focusedTrackCode ? 'all_office' : 'sent',
   );

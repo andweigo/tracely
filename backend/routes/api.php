@@ -16,6 +16,8 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
+Route::pattern('versionNumber', '[0-9]{1,6}');
+
 Route::prefix('v1')->group(function (): void {
     Route::get('/health', function () {
         return response()->json([
@@ -46,6 +48,8 @@ Route::prefix('v1')->group(function (): void {
 
     Route::post('/auth/login', [AuthController::class, 'login'])
         ->middleware('throttle:auth-login');
+    Route::get('/auth/offices', [DirectoryController::class, 'offices'])
+        ->middleware('throttle:300,1'); // the sign-up form's list
     Route::post('/auth/register/code', [AuthController::class, 'sendRegistrationCode'])
         ->middleware('throttle:auth-password-reset');
     Route::post('/auth/register', [AuthController::class, 'register'])
@@ -73,7 +77,8 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/auth/sessions', [AuthController::class, 'sessions']);
         Route::post('/auth/sessions/revoke-others', [AuthController::class, 'revokeOthers']);
-        Route::post('/auth/password', [AuthController::class, 'changePassword']);
+        Route::post('/auth/password', [AuthController::class, 'changePassword'])
+            ->middleware('throttle:password-change');
         Route::patch('/personnel/availability', [AuthController::class, 'updateAvailability']);
         Route::patch('/auth/availability', [AuthController::class, 'updateAvailability']);
 

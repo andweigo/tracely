@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { DocumentRecord, WebRoute } from '../domain/types';
-import { useWebApp } from '../state/WebAppContext';
+import { useOlderMatches, useWebApp } from '../state/WebAppContext';
 
 interface QuickSearchModalProps {
   readonly open: boolean;
@@ -54,6 +54,7 @@ const QUICK_ROUTES: ReadonlyArray<QuickRouteOption> = [
 export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({ open, onClose }) => {
   const { documents, openDocument, navigate } = useWebApp();
   const [query, setQuery] = useState('');
+  useOlderMatches(query);
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 

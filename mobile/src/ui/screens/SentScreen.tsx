@@ -24,7 +24,7 @@ import {
 import { Document } from '../../domain/entities/Document';
 import { ConfidentialityTier } from '../../domain/enums/DomainEnums';
 import { DocumentViewerBridge } from '../../domain/security/DocumentViewerBridge';
-import { useAppServices } from '../../state/AppServiceContext';
+import { useAppServices, useOlderMatches } from '../../state/AppServiceContext';
 import { CopyFormatBadge, SlaBadge } from '../components/Badges';
 import { EmptyState } from '../components/EmptyState';
 import { MobileScreenHeader } from '../components/MobileTopBars';
@@ -91,6 +91,7 @@ export const SentScreen: React.FC = () => {
   const [dateFilter, setDateFilter] = useState<SentDateFilter>('all');
   const [sortMode, setSortMode] = useState<SentSortMode>('newest');
   const [query, setQuery] = useState('');
+  useOlderMatches(query);
   const [page, setPage] = useState(1);
   const [qrDoc, setQrDoc] = useState<Document | null>(null);
   const [printingManifest, setPrintingManifest] = useState(false);

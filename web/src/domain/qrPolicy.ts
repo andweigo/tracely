@@ -8,7 +8,7 @@ const ENV_API_BASE_URL = (
   .trim()
   .replace(/\/+$/, '');
 
-export const PRODUCTION_API_BASE_URL = ENV_API_BASE_URL || 'https://api.tracely.app/api/v1';
+export const PRODUCTION_API_BASE_URL = ENV_API_BASE_URL || 'https://tracely-api.vercel.app/api/v1';
 export const LOCAL_DEV_API_BASE_URL = 'http://127.0.0.1:8000/api/v1';
 const IS_VITE_DEV =
   typeof import.meta !== 'undefined' &&
@@ -121,6 +121,7 @@ export interface WebBackendGateway {
     identifier: string,
     password: string,
   ): Promise<{ bearerToken: string; user: import('./types').Personnel }>;
+  listSignUpOffices?(): Promise<ReadonlyArray<import('./types').OfficeSummary>>;
   requestEmailCode?(email: string): Promise<{ message: string; devCode?: string }>;
   register(payload: {
     emailCode: string;
@@ -285,14 +286,8 @@ export interface WebBackendGateway {
   deleteRoutingTemplate?(templateId: string): Promise<void>;
   getTurnaroundAnalytics?(): Promise<import('./types').TurnaroundAnalyticsReport>;
   getSentContributions?(timezone?: string): Promise<import('./types').SentContributionReport>;
-  listDocumentsPage?(params: {
-    q?: string;
-    status?: string;
-    copyFormat?: string;
-    categoryId?: string;
-    page?: number;
-    perPage?: number;
-  }): Promise<import('./types').PaginatedDocumentsResult>;
+  getDocument?(documentId: string): Promise<import('./types').DocumentRecord>;
+  searchDocuments?(q: string): Promise<import('./types').DocumentSearchResult>;
   verifyPublicTransmittal?(token: string): Promise<{
     readonly trackingCode: string;
     readonly lifecycleStatus: string;

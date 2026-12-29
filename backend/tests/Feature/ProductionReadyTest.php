@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\AccessPolicyService;
 use App\Services\AuditLogger;
+use App\Services\StalledDocumentAlertService;
 use App\Support\PasswordPolicy;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -91,6 +92,24 @@ class ProductionReadyTest extends TestCase
         }
         $this->postJson('/api/v1/auth/register', $form + ['email_code' => $code])->assertStatus(422);
         $this->assertDatabaseMissing('users', ['email' => 'ana@example.ph']);
+    }
+
+    public function test_an_office_typed_at_sign_up_stays_hidden_until_its_person_is_approved(): void
+    {
+        $code = $this->postJson('/api/v1/auth/register/code', ['email' => 'ana@example.ph'])->json('dev_code');
+        $this->postJson('/api/v1/auth/register', [
+            'full_name' => 'Ana Dizon', 'employee_id' => 'TRC-7001', 'email' => 'ana@example.ph', 'position' => 'Clerk',
+            'office_code' => 'NEWUNIT', 'custom_office_name' => 'New Unit', 'password' => 'Str0ng!Pass2026', 'email_code' => $code,
+        ])->assertCreated();
+        $listed = fn (): bool => in_array('NEWUNIT', array_column($this->as('budget@tracely.app')->getJson('/api/v1/offices')->assertOk()->json('data'), 'code'), true);
+
+        $this->assertFalse($listed());
+        $id = User::query()->where('email', 'ana@example.ph')->value('id');
+        $this->portal()->post("/admin/users/{$id}/approve");
+        $this->assertSame('approved', User::find($id)->approval_status);
+        $this->assertTrue($listed());
+        $this->app['auth']->forgetGuards();
+        $this->flushHeaders()->getJson('/api/v1/auth/offices')->assertOk()->assertJsonFragment(['code' => 'NEWUNIT']);
     }
 
     public function test_forgot_password_emails_a_code_that_works_once_and_expires(): void
@@ -245,7 +264,7 @@ class ProductionReadyTest extends TestCase
 
     public function test_reports_count_late_work_as_late(): void
     {
-        Document::query()->update(['lifecycle_status' => 'approved', 'sla_due_at' => now()->subDays(20), 'updated_at' => now()]);
+        Document::query()->update(['lifecycle_status' => 'approved', 'sla_due_at' => now()->subDays(20), 'finished_at' => now()]);
         $this->as('ict@tracely.app')->getJson('/api/v1/analytics/turnaround')->assertJsonPath('data.summary.on_time_rate_percent', 0);
     }
 
@@ -323,6 +342,25 @@ class ProductionReadyTest extends TestCase
         }
     }
 
+    public function test_search_finds_documents_older_than_the_newest_300_and_leaks_no_titles(): void
+    {
+        $old = $this->folder(['title' => 'Zebra crossing permit', 'confidentiality_tier' => 'restricted', 'recipient_user_id' => 'usr-sgod-1']);
+        $row = (array) DB::table('documents')->where('id', $old['id'])->first();
+        DB::table('documents')->where('id', $old['id'])->update(['created_at' => now()->subYear()]);
+        foreach (range(1, 300) as $i) {
+            DB::table('documents')->insert(['id' => "doc-fill-{$i}", 'tracking_code' => "FILL-{$i}", 'qr_token' => sprintf('%08x-fill', $i), 'title' => "Filler {$i}"] + $row);
+        }
+        $titles = fn (string $who, string $path, string $key): array => array_column($this->as($who)->getJson("/api/v1/documents{$path}")->assertOk()->json('data'), $key);
+
+        $this->assertNotContains($old['id'], $titles('budget@tracely.app', '', 'id'));
+        $this->assertSame([$old['id']], $titles('budget@tracely.app', '?q=ZEBRA', 'id'));
+        $this->assertSame([$old['id']], $titles('budget@tracely.app', '/tracked?q=zebra', 'document_id'));
+        $receiver = User::find('usr-sgod-1')->email;
+        // Still sealed for the receiver: a guessed title must not confirm itself.
+        $this->assertSame([], $titles($receiver, '?q=zebra', 'id'));
+        $this->assertSame([], $titles($receiver, '/tracked?q=zebra', 'document_id'));
+    }
+
     public function test_updates_reach_only_the_people_involved(): void
     {
         $cursor = $this->as('legal@tracely.app')->getJson('/api/v1/events/pulse')->json('cursor');
@@ -373,5 +411,176 @@ class ProductionReadyTest extends TestCase
         $this->folder();
         $this->flushHeaders();
         $this->portal()->get('/admin')->assertSee('Dec 29, 2026 \u00b7 02:00 PM', false);
+    }
+
+    public function test_approvers_only_decide_on_people_who_are_still_waiting(): void
+    {
+        $records = User::query()->where('role', 'records_officer')->first();
+        $admin = User::query()->where('role', 'ict_admin')->first();
+        $this->as($records->email)->postJson("/api/v1/admin/users/{$admin->id}/reject")->assertStatus(422);
+        $this->portal($records->email)->post("/admin/users/{$admin->id}/reject", ['admin_password' => DatabaseSeeder::DEV_DEFAULT_PASSWORD]);
+        $this->assertTrue($admin->fresh()->active, 'An approver must not be able to shut out the System Admin.');
+
+        $fired = User::find('usr-legal-1');
+        $fired->update(['active' => false]);
+        $this->as($records->email)->postJson("/api/v1/admin/users/{$fired->id}/approve")->assertStatus(422);
+        $this->post("/admin/users/{$fired->id}/approve", ['admin_password' => DatabaseSeeder::DEV_DEFAULT_PASSWORD]);
+        $this->assertFalse($fired->fresh()->active, 'An approver must not bring back an account the System Admin closed.');
+    }
+
+    public function test_there_is_always_a_system_admin(): void
+    {
+        $admin = User::query()->where('role', 'ict_admin')->first();
+        $this->as($admin->email)->patchJson("/api/v1/admin/users/{$admin->id}", ['role' => 'staff'])->assertStatus(422);
+        $this->portal()->patch("/admin/users/{$admin->id}", [
+            'admin_password' => DatabaseSeeder::DEV_DEFAULT_PASSWORD, 'role' => 'staff', 'office_id' => $admin->office_id, 'position' => 'Clerk', 'availability' => 'available',
+        ]);
+        $this->assertSame('ict_admin', $admin->fresh()->role);
+
+        User::query()->where('role', 'ict_admin')->update(['role' => 'staff', 'active' => false]);
+        config(['app.admin_email' => $admin->email]);
+        $this->artisan('tracely:ensure-admin')->assertSuccessful();
+        $this->assertSame(['ict_admin', true], [$admin->fresh()->role, $admin->fresh()->active]);
+    }
+
+    public function test_a_closed_account_is_signed_out_at_once(): void
+    {
+        $user = $this->as('budget@tracely.app');
+        $user->getJson('/api/v1/personnel')->assertOk();
+        User::query()->where('email', 'budget@tracely.app')->update(['active' => false]);
+        $this->app['auth']->forgetGuards();
+        $user->getJson('/api/v1/personnel')->assertStatus(401);
+    }
+
+    public function test_a_whole_office_can_sign_up_together(): void
+    {
+        config(['app.enable_flood_shield_in_tests' => true]);
+        $signedIn = $this->as('budget@tracely.app')->defaultHeaders;
+        $this->flushHeaders();
+        foreach (range(1, 25) as $i) {
+            $this->postJson('/api/v1/auth/register/code', ['email' => "new{$i}@example.ph"])->assertOk();
+        }
+        foreach (range(1, 60) as $i) {
+            $this->postJson('/api/v1/auth/register/code', ['email' => "flood{$i}@example.ph"]);
+        }
+        $this->postJson('/api/v1/auth/login', ['identifier' => 'x', 'password' => 'y'])->assertStatus(429)->assertJsonPath('code', 'TEMPORARILY_BLOCKED');
+        $this->app['auth']->forgetGuards();
+        $this->withHeaders($signedIn)->getJson('/api/v1/personnel')->assertOk();
+    }
+
+    public function test_an_automatic_employee_id_skips_ones_already_taken(): void
+    {
+        User::find('usr-legal-1')->update(['employee_id' => 'TRC-'.(User::query()->count() + 1001)]);
+        $new = fn (int $n) => ['full_name' => 'New Person', 'email' => "person{$n}@example.ph", 'position' => 'Clerk', 'office_id' => Office::query()->value('id'), 'role' => 'staff', 'password' => 'Str0ng!Pass2026'];
+        $this->as('ict@tracely.app')->postJson('/api/v1/admin/users', $new(1))->assertCreated();
+        $this->portal()->post('/admin/users', $new(2) + ['admin_password' => DatabaseSeeder::DEV_DEFAULT_PASSWORD]);
+        $this->assertDatabaseHas('users', ['email' => 'person2@example.ph']);
+    }
+
+    public function test_the_portal_hides_private_titles_from_approvers(): void
+    {
+        $records = User::query()->where('role', 'records_officer')->value('email');
+        $this->folder(['title' => 'Zebra salary dispute', 'remarks' => 'About the zebra', 'recipient_user_id' => 'usr-sgod-1']);
+        $file = UploadedFile::fake()->createWithContent('zebra.pdf', "%PDF-1.4\nx");
+        $this->post('/api/v1/documents', ['title' => 'Zebra memo', 'category_id' => 'cat-1', 'confidentiality_tier' => 'restricted', 'file' => $file], ['Accept' => 'application/json'])->assertCreated();
+        $this->folder(['title' => 'Open notice', 'confidentiality_tier' => 'standard_internal']);
+        $this->travel(5)->days();
+        foreach ([$records => false, 'ict@tracely.app' => true] as $who => $sees) {
+            Cache::flush();
+            $this->portal($who);
+            $pages = $this->get('/admin')->assertOk()->getContent()
+                .$this->get('/admin/export/documents.csv')->streamedContent()
+                .$this->get('/admin/reports/executive-sla?month=all')->getContent();
+            $this->assertStringContainsString('Open notice', $pages);
+            $this->assertSame($sees, stripos($pages, 'zebra') !== false, $who);
+        }
+    }
+
+    public function test_only_a_system_admin_signs_other_people_out(): void
+    {
+        $this->as('ict@tracely.app');
+        $token = User::query()->where('email', 'ict@tracely.app')->first()->tokens()->first();
+        $this->portal(User::query()->where('role', 'records_officer')->value('email'))
+            ->delete("/admin/sessions/{$token->id}", ['admin_password' => DatabaseSeeder::DEV_DEFAULT_PASSWORD]);
+        $this->assertNotNull($token->fresh());
+    }
+
+    public function test_the_monthly_report_shows_the_month_asked_for(): void
+    {
+        $this->travelTo('2026-12-31 10:00:00');
+        $this->portal()->get('/admin/reports/executive-sla?month=2026-11')->assertOk()->assertViewHas('periodLabel', 'November 2026');
+    }
+
+    public function test_archiving_later_does_not_make_finished_work_late(): void
+    {
+        Document::query()->delete();
+        $doc = $this->folder(['confidentiality_tier' => 'standard_internal']);
+        $this->postJson("/api/v1/documents/{$doc['id']}/complete", ['status' => 'approved'])->assertOk();
+        $this->travel(40)->days();
+        $this->as('budget@tracely.app')->postJson("/api/v1/documents/{$doc['id']}/complete", ['status' => 'archived'])->assertOk();
+        $this->getJson('/api/v1/analytics/turnaround')->assertJsonPath('data.summary.on_time_rate_percent', 100);
+        $this->portal()->get('/admin/reports/executive-sla?month=all')->assertViewHas('summary', fn (array $s): bool => (float) $s['onTimeRate'] === 100.0);
+    }
+
+    public function test_the_daily_job_survives_an_office_with_nobody_left(): void
+    {
+        $doc = $this->folder(['recipient_user_id' => 'usr-sgod-1']);
+        User::query()->where('office_id', User::find('usr-sgod-1')->office_id)->update(['active' => false]);
+        $this->travel(5)->days();
+        $this->artisan('tracely:alert-stalled-documents')->assertSuccessful();
+        $this->assertDatabaseHas('user_notifications', ['document_id' => $doc['id'], 'target_user_id' => User::query()->where('role', 'ict_admin')->value('id')]);
+    }
+
+    public function test_the_daily_job_clears_old_sign_ins_and_phone_photos(): void
+    {
+        $pair = $this->as('budget@tracely.app')->postJson('/api/v1/qr/desktop-pair', ['draft_label' => 'Draft'])->json('pair_token');
+        $this->post('/api/v1/attachments/mobile-capture', ['target_type' => 'desktop_pair', 'target_id' => $pair, 'photo' => UploadedFile::fake()->image('page.jpg')], ['Accept' => 'application/json'])->assertCreated();
+        $this->assertCount(1, Storage::disk('local')->allFiles('captures'));
+        $this->travel(9)->days();
+        $this->portal()->get('/admin')->assertViewHas('activeSessions', fn ($sessions): bool => count($sessions) === 0);
+        $this->artisan('tracely:prune-ephemeral')->assertSuccessful();
+        $this->assertCount(0, Storage::disk('local')->allFiles('captures'));
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_malformed_input_is_refused_not_a_crash(): void
+    {
+        $this->as('budget@tracely.app')->getJson('/api/v1/documents?q[]=x')->assertStatus(422);
+        $this->getJson('/api/v1/documents?status[]=x')->assertStatus(422);
+        $this->getJson('/api/v1/documents/tracked?q[]=x')->assertStatus(422);
+        $this->postJson('/api/v1/qr/resolve-document', ['token' => ['x']])->assertStatus(422);
+        $this->postJson('/api/v1/qr/resolve-pair', ['token' => ['x']])->assertStatus(422);
+        $this->postJson('/api/v1/qr/verify-transmittal', ['token' => ['x']])->assertStatus(422);
+        $this->postJson('/api/v1/documents/d/versions/x/presigned-url')->assertStatus(404);
+        $this->portal()->get('/admin?section[]=x')->assertOk();
+        $this->post('/admin/alerts/run-stalled-sweep', ['admin_password' => DatabaseSeeder::DEV_DEFAULT_PASSWORD, 'return_section' => ['x']])->assertRedirect();
+    }
+
+    public function test_the_password_check_on_portal_actions_cannot_be_guessed(): void
+    {
+        $this->portal();
+        foreach (range(1, 5) as $try) {
+            $this->post('/admin/system/cleanup', ['admin_password' => 'wrong']);
+        }
+        $this->post('/admin/system/cleanup', ['admin_password' => DatabaseSeeder::DEV_DEFAULT_PASSWORD])->assertSessionHas('admin_error');
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'system_cleanup']);
+
+        $this->as('budget@tracely.app');
+        foreach (range(1, 5) as $try) {
+            $this->postJson('/api/v1/auth/password', ['current_password' => 'wrong', 'new_password' => 'Str0ng!Pass2026']);
+        }
+        $this->postJson('/api/v1/auth/password', ['current_password' => DatabaseSeeder::DEV_DEFAULT_PASSWORD, 'new_password' => 'Str0ng!Pass2026'])->assertStatus(429);
+    }
+
+    public function test_escalations_and_history_name_things_correctly(): void
+    {
+        $doc = $this->folder(['title' => 'Zebra memo', 'confidentiality_tier' => 'restricted', 'recipient_user_id' => 'usr-sgod-1']);
+        $this->receive('ops@tracely.app', $doc)->assertOk();
+        app(StalledDocumentAlertService::class)->escalateDocumentToOffice(Document::find($doc['id']), Office::query()->where('code', 'LEGAL')->first() ?? Office::query()->first());
+        $this->assertStringNotContainsString('Zebra', (string) DB::table('user_notifications')->where('title', 'like', 'SLA Escalation%')->value('content'));
+
+        $this->postJson("/api/v1/documents/{$doc['id']}/return", ['remarks' => 'Fix page 2'])->assertOk();
+        $by = Office::find(User::find('usr-sgod-1')->office_id)->code;
+        $this->portal()->get("/admin?section=tracking&doc={$doc['id']}")->assertSee("Returned for Revision by {$by}", false);
     }
 }

@@ -13,6 +13,7 @@ use App\Services\AccessPolicyService;
 use App\Services\AuditLogger;
 use App\Services\DocumentWorkflowService;
 use App\Support\DtoSerializer;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -32,6 +33,7 @@ class DocumentController extends Controller
 
     public function index(Request $request): JsonResponse
     {
+        $request->validate(array_fill_keys(['q', 'status', 'copy_format', 'category_id'], ['nullable', 'string', 'max:200']));
         /** @var User $actor */
         $actor = $request->user();
 
@@ -69,19 +71,12 @@ class DocumentController extends Controller
             $query->where('category_id', $categoryId);
         }
 
-        $search = trim((string) $request->query('q', ''));
-        if ($search !== '') {
-            $like = '%'.addcslashes(mb_strtolower($search), '%_\\').'%';
-            $query->where(fn ($q) => $q
-                ->whereRaw('LOWER(title) LIKE ?', [$like])
-                ->orWhereRaw('LOWER(tracking_code) LIKE ?', [$like]));
-        }
-
-        $docs = $query
+        $docs = $this->search($query, $request)
             ->limit(self::LIST_LIMIT)
             ->get()
             ->filter(fn (Document $doc): bool => $this->policy->authorizeFullCustody($actor, $doc)['allowed'])
-            ->map(fn (Document $doc) => DtoSerializer::document($doc, $actor, $this->policy));
+            ->map(fn (Document $doc) => DtoSerializer::document($doc, $actor, $this->policy))
+            ->filter(fn (array $row): bool => $this->showsSearch($request, $row['title'], $row['tracking_code']));
 
         $docs = $docs->values();
         $perPageRaw = $request->query('per_page');
@@ -110,10 +105,11 @@ class DocumentController extends Controller
 
     public function tracked(Request $request): JsonResponse
     {
+        $request->validate(['q' => ['nullable', 'string', 'max:200']]);
         /** @var User $actor */
         $actor = $request->user();
 
-        $docs = Document::query()
+        $docs = $this->search(Document::query(), $request)
             ->with([
                 'category',
                 'originOffice',
@@ -127,10 +123,7 @@ class DocumentController extends Controller
             ])
             ->where(fn ($q) => $q->visibleTo($actor)->orWhere(fn ($o) => $o
                 ->where('confidentiality_tier', 'restricted')
-                ->where(fn ($r) => $r
-                    ->where('origin_office_id', $actor->office_id)
-                    ->orWhere('current_office_id', $actor->office_id)
-                    ->orWhereHas('transactions', fn ($t) => $t->where('from_office_id', $actor->office_id)->orWhere('to_office_id', $actor->office_id)))))
+                ->involvingOffice($actor->office_id)))
             ->openFirst()
             ->limit(self::LIST_LIMIT)
             ->get();
@@ -138,12 +131,31 @@ class DocumentController extends Controller
         $snapshots = [];
         foreach ($docs as $doc) {
             $snap = DtoSerializer::trackingSnapshot($actor, $doc, $this->policy);
-            if ($snap !== null) {
+            if ($snap !== null && $this->showsSearch($request, $snap['display_title'], $snap['tracking_code'])) {
                 $snapshots[] = $snap;
             }
         }
 
         return response()->json(['data' => $snapshots]);
+    }
+
+    private function search(Builder $query, Request $request): Builder
+    {
+        $search = mb_strtolower(trim((string) $request->query('q', '')));
+        if ($search === '') {
+            return $query;
+        }
+        $like = '%'.addcslashes($search, '%_\\').'%';
+
+        return $query->where(fn ($q) => $q
+            ->whereRaw('LOWER(title) LIKE ?', [$like])
+            ->orWhereRaw('LOWER(tracking_code) LIKE ?', [$like]));
+    }
+
+    /** Match only what the user is shown, so nobody can guess the title of a sealed or restricted document. */
+    private function showsSearch(Request $request, string $title, string $trackingCode): bool
+    {
+        return str_contains(mb_strtolower($title.' '.$trackingCode), mb_strtolower(trim((string) $request->query('q', ''))));
     }
 
     public function trackByCode(string $code, Request $request): JsonResponse

@@ -1,5 +1,5 @@
 import { MoreMenu } from '../components/MoreMenu';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Bell,
   CheckSquare,
@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { ConfidentialityTier, DocumentRecord, SlaState } from '../domain/types';
-import { useWebApp } from '../state/WebAppContext';
+import { useOlderMatches, useWebApp } from '../state/WebAppContext';
 import { SlaBadge, TierBadge } from '../components/Badges';
 import { ForwardModal, TextReasonModal } from '../components/Modals';
 import { paginateList, PaginationBar } from '../components/PaginationBar';
@@ -73,6 +73,7 @@ export const InboxPage: React.FC = () => {
   const [sortMode, setSortMode] = useState<InboxSortMode>('sla_urgent');
   const [showFilters, setShowFilters] = useState(false);
   const [query, setQuery] = useState('');
+  useOlderMatches(query);
   const [page, setPage] = useState(1);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlyArray<string>>([]);
@@ -80,11 +81,11 @@ export const InboxPage: React.FC = () => {
   const [forwardTargets, setForwardTargets] = useState<ReadonlyArray<DocumentRecord> | null>(null);
 
   // One open document belongs to exactly one tab.
-  const tabOf = (d: DocumentRecord): QueueTab => {
+  const tabOf = useCallback((d: DocumentRecord): QueueTab => {
     const sentByMe = actor ? isPendingSentByActor(d, actor) : false;
     if (actor && (isPendingReceiptForActor(d, actor) || (d.isSealed && !sentByMe))) return 'incoming';
     return d.currentOffice.id === actor?.office.id && !sentByMe ? 'in_progress' : 'waiting';
-  };
+  }, [actor]);
   const openDocs = actor
     ? documents.filter((d) => d.lifecycleStatus !== 'approved' && d.lifecycleStatus !== 'archived')
     : [];
@@ -128,7 +129,7 @@ export const InboxPage: React.FC = () => {
     });
 
     return sortDocumentRecords(matched, sortMode);
-  }, [actor, documents, queueTab, chip, formatFilter, categoryFilter, sortMode, query]);
+  }, [actor, tabOf, documents, queueTab, chip, formatFilter, categoryFilter, sortMode, query]);
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selectedDocs = useMemo(

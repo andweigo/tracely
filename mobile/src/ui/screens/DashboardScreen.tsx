@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 import {
   ArrowUpRight,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   FolderOpen,
@@ -28,7 +27,7 @@ import {
   DocumentLifecycleStatus,
   ReceiptStatus,
 } from '../../domain/enums/DomainEnums';
-import { useAppServices } from '../../state/AppServiceContext';
+import { useAppServices, useOlderMatches } from '../../state/AppServiceContext';
 import { ConfidentialityBadge, SlaBadge } from '../components/Badges';
 import { MobileCustodyJourneyRoad } from '../components/MobileCustodyJourneyRoad';
 import { MobileFolder, MobileFolderSheetItem } from '../components/MobileFolder';
@@ -140,6 +139,7 @@ export const DashboardScreen: React.FC = () => {
   const [categoryShelfQuery, setCategoryShelfQuery] = useState('');
   const [activeLedgerBucketId, setActiveLedgerBucketId] = useState<string | null>(null);
   const [ledgerQuery, setLedgerQuery] = useState('');
+  useOlderMatches(ledgerQuery);
   const [ledgerPeriod, setLedgerPeriod] = useState<LedgerPeriodFilter>('all');
   const [ledgerFormat, setLedgerFormat] = useState<LedgerFormatFilter>('all');
   const [ledgerPage, setLedgerPage] = useState(1);

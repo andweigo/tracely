@@ -441,7 +441,11 @@ export const SendScreen: React.FC = () => {
             routeToDelegateIfOnLeave: routeToDelegate,
           });
           persistSendMemory(recipientUserId, resolvedCategoryId);
-          resetForm();
+          if (createdBatch.length < pickedFiles.length) {
+            setPickedFiles(pickedFiles.slice(createdBatch.length)); // keep only what did not go through
+          } else {
+            resetForm();
+          }
           setIssuedDocs(createdBatch);
           setQrModalDoc(null);
         } else {

@@ -193,7 +193,10 @@ function createDefaultDependencies(onUnauthorized: () => void): AppDependencies 
   const apiClient = new ApiClient({
     config: apiConfig,
     tokenStore,
-    onUnauthorized,
+    onUnauthorized: () => {
+      tokenStore.clearAndWipeAllLocalCache().catch(() => {});
+      onUnauthorized();
+    },
   });
 
   return {
@@ -251,6 +254,7 @@ export interface AppContextValue {
   toast: ToastMessage | null;
   documents: ReadonlyArray<Document>;
   trackedSnapshots: ReadonlyArray<DocumentTrackingSnapshot>;
+  searchOlder(query: string): Promise<void>;
   categories: ReadonlyArray<DocumentCategory>;
   offlineQueue: ReadonlyArray<OfflineAttachment>;
   pendingOfflineCount: number;
@@ -534,6 +538,19 @@ function parseStoredRecentScans(raw: string | null): ReadonlyArray<RecentScanEnt
 }
 
 const AppServiceContext = createContext<AppContextValue | null>(null);
+
+interface OlderMatches {
+  readonly documents: ReadonlyArray<Document>;
+  readonly trackedSnapshots: ReadonlyArray<DocumentTrackingSnapshot>;
+}
+const NOTHING_OLDER: OlderMatches = { documents: [], trackedSnapshots: [] };
+const documentKey = (doc: Document): string => doc.id;
+const snapshotKey = (snap: DocumentTrackingSnapshot): string => snap.documentId;
+
+function missingFrom<T>(list: ReadonlyArray<T>, candidates: ReadonlyArray<T>, key: (item: T) => string): T[] {
+  const known = new Set(list.map(key));
+  return candidates.filter((item) => !known.has(key(item)));
+}
 const DEFAULT_MOBILE_SKELETON_MS = typeof jest !== 'undefined' ? 0 : 260;
 
 export const AppServiceProvider: React.FC<{
@@ -576,10 +593,19 @@ export const AppServiceProvider: React.FC<{
 
   const [offices, setOffices] = useState<ReadonlyArray<OfficeSummary>>([]);
   const [personnelDirectory, setPersonnelDirectory] = useState<ReadonlyArray<Personnel>>([]);
-  const [documents, setDocuments] = useState<ReadonlyArray<Document>>([]);
-  const [trackedSnapshots, setTrackedSnapshots] = useState<
+  const [recentDocuments, setDocuments] = useState<ReadonlyArray<Document>>([]);
+  const [recentSnapshots, setTrackedSnapshots] = useState<
     ReadonlyArray<DocumentTrackingSnapshot>
   >([]);
+  const [older, setOlder] = useState<OlderMatches>(NOTHING_OLDER);
+  const documents = useMemo(
+    () => [...recentDocuments, ...missingFrom(recentDocuments, older.documents, documentKey)],
+    [recentDocuments, older],
+  );
+  const trackedSnapshots = useMemo(
+    () => [...recentSnapshots, ...missingFrom(recentSnapshots, older.trackedSnapshots, snapshotKey)],
+    [recentSnapshots, older],
+  );
   const [categories, setCategories] = useState<ReadonlyArray<DocumentCategory>>([]);
   const [offlineQueue, setOfflineQueue] = useState<ReadonlyArray<OfflineAttachment>>([]);
   const [notifications, setNotifications] = useState<ReadonlyArray<PrivacySafeNotification>>([]);
@@ -702,6 +728,8 @@ export const AppServiceProvider: React.FC<{
     setActor(null);
     setSessionMetadata(null);
     setDocuments([]);
+    setTrackedSnapshots([]);
+    setOlder(NOTHING_OLDER);
     setNotifications([]);
     setNotificationsHydratedActorId(null);
     notifBaselineSyncedActorRef.current = null;
@@ -722,6 +750,36 @@ export const AppServiceProvider: React.FC<{
       offlineService: new OfflineSyncService(deps.docRepo, deps.queueStore),
     };
   }, [dependencies, handleUnauthorized]);
+
+  const signedOut = !actor;
+  useEffect(() => {
+    if (!signedOut) return;
+    services.deps.authRepo.listSignUpOffices?.().then(setOffices).catch(() => {}); // the form has a built-in list to fall back on
+  }, [signedOut, services]);
+
+  const shownRef = useRef({ actor, documents, trackedSnapshots });
+  shownRef.current = { actor, documents, trackedSnapshots };
+
+  const searchOlder = useCallback(
+    async (query: string) => {
+      const askedBy = shownRef.current.actor;
+      if (!askedBy) return;
+      const [docs, snapshots] = await Promise.all([
+        services.routingService.listAccessibleDocuments(askedBy, query),
+        services.routingService.listTrackedDocuments(askedBy, query),
+      ]);
+      const shown = shownRef.current;
+      if (shown.actor?.id !== askedBy.id) return;
+      const newDocuments = missingFrom(shown.documents, docs, documentKey);
+      const newSnapshots = missingFrom(shown.trackedSnapshots, snapshots, snapshotKey);
+      if (newDocuments.length === 0 && newSnapshots.length === 0) return;
+      setOlder((prev) => ({
+        documents: [...prev.documents, ...missingFrom(prev.documents, newDocuments, documentKey)],
+        trackedSnapshots: [...prev.trackedSnapshots, ...missingFrom(prev.trackedSnapshots, newSnapshots, snapshotKey)],
+      }));
+    },
+    [services],
+  );
 
   const hydrateWorkspace = useCallback(
     async (currentActor: Personnel) => {
@@ -1320,6 +1378,7 @@ export const AppServiceProvider: React.FC<{
     toast,
     documents,
     trackedSnapshots,
+    searchOlder,
     categories,
     offlineQueue,
     pendingOfflineCount: offlineQueue.filter((i) => i.status !== 'synced').length,
@@ -1565,6 +1624,7 @@ export const AppServiceProvider: React.FC<{
           setSessionMetadata(null);
           setDocuments([]);
           setTrackedSnapshots([]);
+          setOlder(NOTHING_OLDER);
           setNotifications([]);
           setNotificationsHydratedActorId(null);
           notifBaselineSyncedActorRef.current = null;
@@ -1835,30 +1895,38 @@ export const AppServiceProvider: React.FC<{
           personnelDirectory,
         );
 
-        for (let i = 0; i < extraFiles.length; i += 1) {
-          const file = extraFiles[i];
-          currentDoc = await services.routingService.uploadRevisionVersion(actor, currentDoc, {
-            documentId: currentDoc.id,
-            fileUri: file.fileUri,
-            fileName: file.fileName,
-            mimeType: file.mimeType,
-            sizeBytes: file.sizeBytes,
-            sha256Checksum: file.sha256Checksum,
-            revisionNote: `Supporting attachment (${i + 2} of ${payload.files.length})`,
-          });
-        }
-
-        if (payload.recipientUserId) {
-          currentDoc = await services.routingService.forwardDocument(
-            actor,
-            currentDoc,
-            {
+        try {
+          for (let i = 0; i < extraFiles.length; i += 1) {
+            const file = extraFiles[i];
+            currentDoc = await services.routingService.uploadRevisionVersion(actor, currentDoc, {
               documentId: currentDoc.id,
-              recipientUserId: payload.recipientUserId,
-              remarks: payload.remarks ?? '',
-              routeToDelegateIfOnLeave: payload.routeToDelegateIfOnLeave,
-            },
-            personnelDirectory,
+              fileUri: file.fileUri,
+              fileName: file.fileName,
+              mimeType: file.mimeType,
+              sizeBytes: file.sizeBytes,
+              sha256Checksum: file.sha256Checksum,
+              revisionNote: `Supporting attachment (${i + 2} of ${payload.files.length})`,
+            });
+          }
+
+          if (payload.recipientUserId) {
+            currentDoc = await services.routingService.forwardDocument(
+              actor,
+              currentDoc,
+              {
+                documentId: currentDoc.id,
+                recipientUserId: payload.recipientUserId,
+                remarks: payload.remarks ?? '',
+                routeToDelegateIfOnLeave: payload.routeToDelegateIfOnLeave,
+              },
+              personnelDirectory,
+            );
+          }
+        } catch (err) {
+          // Part of it is saved already. Say so, or the sender starts over and makes a second copy.
+          upsertDocument(currentDoc);
+          throw new Error(
+            `Saved ${currentDoc.versions.length} of ${payload.files.length} files as ${currentDoc.trackingCode}, but it was not sent. Open it to add the rest and forward it, instead of sending again. (${normalizeMobileErrorMessage(err)})`,
           );
         }
 
@@ -1890,25 +1958,34 @@ export const AppServiceProvider: React.FC<{
               : payload.title.trim()
                 ? buildBatchItemTitle(payload.title, file.fileName)
                 : file.fileName.replace(/\.[^.]+$/, '').trim() || file.fileName;
-          const created = await services.routingService.createDigitalDocument(
-            actor,
-            {
-              title: itemTitle,
-              categoryId: payload.categoryId,
-              confidentialityTier: payload.confidentialityTier,
-              fileUri: file.fileUri,
-              fileName: file.fileName,
-              mimeType: file.mimeType,
-              sizeBytes: file.sizeBytes,
-              sha256Checksum: file.sha256Checksum,
-              recipientUserId: payload.recipientUserId,
-              remarks: payload.remarks,
-              routeToDelegateIfOnLeave: payload.routeToDelegateIfOnLeave,
-            },
-            personnelDirectory,
-          );
-          upsertDocument(created);
-          createdList.push(created);
+          try {
+            const created = await services.routingService.createDigitalDocument(
+              actor,
+              {
+                title: itemTitle,
+                categoryId: payload.categoryId,
+                confidentialityTier: payload.confidentialityTier,
+                fileUri: file.fileUri,
+                fileName: file.fileName,
+                mimeType: file.mimeType,
+                sizeBytes: file.sizeBytes,
+                sha256Checksum: file.sha256Checksum,
+                recipientUserId: payload.recipientUserId,
+                remarks: payload.remarks,
+                routeToDelegateIfOnLeave: payload.routeToDelegateIfOnLeave,
+              },
+              personnelDirectory,
+            );
+            upsertDocument(created);
+            createdList.push(created);
+          } catch (err) {
+            if (createdList.length === 0) throw err;
+            notify(
+              'error',
+              `${createdList.length} of ${payload.files.length} went through. The rest are still listed here: ${normalizeMobileErrorMessage(err)}`,
+            );
+            return createdList;
+          }
         }
         notify('success', `Dispatched ${createdList.length} document(s).`);
         return createdList;
@@ -2263,6 +2340,19 @@ export const AppServiceProvider: React.FC<{
 
   return <AppServiceContext.Provider value={value}>{children}</AppServiceContext.Provider>;
 };
+
+/** Lists hold the newest 300 documents. While someone searches, also ask the server for older ones. */
+export function useOlderMatches(query: string): void {
+  const { searchOlder } = useAppServices();
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 3) return undefined;
+    const timer = setTimeout(() => {
+      searchOlder(q).catch(() => {});
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [query, searchOlder]);
+}
 
 export function useAppServices(): AppContextValue {
   const ctx = useContext(AppServiceContext);
